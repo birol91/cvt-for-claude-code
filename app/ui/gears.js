@@ -284,9 +284,10 @@
     const RATE = { working: 0.9, idle: 0.07, still: 0 };
     let motion = 'still', lastFrame = 0;
     svg.style.transition = 'opacity .8s ease';
+    const idleOpacity = String(opts.idleOpacity ?? 0.42);  // the app does not fade (1, 2026-12-05); Holo keeps 0.42
     function setMotion(m) {
       const next = RATE[m] === undefined ? 'still' : m;
-      svg.style.opacity = next === 'idle' ? '0.42' : '1';
+      svg.style.opacity = next === 'idle' ? idleOpacity : '1';
       if (next === motion) return;
       motion = next; lastFrame = 0;
       if (RATE[motion]) requestAnimationFrame(spinFrame);

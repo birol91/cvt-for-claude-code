@@ -28,10 +28,10 @@ not always on top; Minimize and Quit are in the settings view:
 
 - **Top**: `MANUAL` on the left and `AUTO` on the right, the gear selector. The mode in force is lit; neither is lit
   while CVT is off.
-- **The gears** (`ui/gears.js`, always built with `mini: true` and the soft tone, option D of
-  `docs/app-tone-designs.html`: they turn in place while a message is asked or a turn runs, with a soft comet of light
-  sweeping round the context track every 3.5 s (option B of `docs/app-working-designs.html`), slowly and faded to ~40 %
-  without the sweep when idle, still with CVT off; geometry from `docs/cvt-visual-v3.html`, look "Arka
+- **The gears** (`ui/gears.js`, always built with `mini: true` and the full tone, the first look (2026-12-05;
+  Holo keeps the soft tone, option D of `docs/app-tone-designs.html`): they turn in place while a message is asked or a turn runs, with a soft comet of light
+  sweeping round the context track every 3.5 s (option B of `docs/app-working-designs.html`), slowly without the sweep and without
+  fading when idle (Holo fades to ~40 %), still with CVT off; geometry from `docs/cvt-visual-v3.html`, look "Arka
   ışık": one cyan palette on near-black, dark gear silhouettes lit from behind, a solid glowing context arc on a dark
   track): Haiku 5.5 in the centre, the four effort levels around it, the fixed model as the ring. On each new turn the
   carrier turns the level that was sent under the pointer (in MANUAL as soon as the level is asked; no extra turn when
@@ -46,8 +46,8 @@ not always on top; Minimize and Quit are in the settings view:
   least 3 s. A click on a chip stays on that session, a second click follows the events again. (Chosen from three
   designs, `docs/app-session-designs.html`, 2026-12-05.)
 - **Bottom**: the name in the middle and the settings button (⚙) on the right.
-- **Settings** (opens over the gears): CVT `ON` / `OFF`, the context (the renewal threshold: 100k, 200k, 500k, 750k
-  or 1M; the plugin's default is 200k), the data source (with "＋" to add a state folder), Setup with the list of
+- **Settings** (opens over the gears): CVT `ON` / `OFF`, the context (the renewal threshold: 250k, 500k, 750k
+  or 1M; the plugin's default is 250k), the data source (with "＋" to add a state folder), Setup with the list of
   projects CVT is on in, Minimize and Quit, and an About line (the app's version and the plugin version it carries). The gears follow the session a person worked in most recently: a background session (the
   load line's `client` starts with `sdk`: Claude Holo, a hook's `claude -p`; plugin 0.7.4) is never followed.
 - The page's CSP blocks inline style attributes: colours are classes, SVG styles go through the CSSOM.

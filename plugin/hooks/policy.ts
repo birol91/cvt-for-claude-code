@@ -45,7 +45,8 @@ export const DEFAULTS: Settings = {
   pilotCapture: false,
   renewal: 'suggest',
   // 0.6.6 (2026-12-02, the author): 150k → 200k, from a replay of the last 30 days (research/phase8/threshold/).
-  renewalThreshold: 200_000,
+  // 0.8.5 (2026-12-05, the author): 200k → 250k, the lowest choice of the app's context selector (250k / 500k / 750k / 1M).
+  renewalThreshold: 250_000,
   renewalStanding: false,
   renewalStandingAsked: false,
   keepWarm: 'on',

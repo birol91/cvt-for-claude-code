@@ -4,7 +4,7 @@
 //
 // usage: node cli.js <command> ['<json args>']
 //   state                      { projects: [{dir, version, mode}], renewalChoice, threshold, mode, teach, messages, plugin }
-//   set {key, value}           mode (off|on) · teach (bool) · renewalThreshold (100000 … 1000000)
+//   set {key, value}           mode (off|on) · teach (bool) · renewalThreshold (250000 … 1000000)
 //   renewal {choice}           off | ask | auto
 //   project-mode {dir, mode}   default | off
 //   messages {save?, load?}    the renewal messages (one line each, ≤ 500 characters; '' clears)
@@ -33,7 +33,7 @@ const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } c
     case 'state': {
       const eff = (readJson(path.join(STATE_DIR, 'settings.json')) || {}).effective || {};
       return out({ ok: true, projects: installed.map(p => ({ ...p, mode: projectMode(STATE_DIR, p.dir) })), renewalChoice: renewalChoice(eff),
-        threshold: eff.renewalThreshold || 200000, mode: eff.mode || 'on', teach: eff.teach !== false,
+        threshold: eff.renewalThreshold || 250000, mode: eff.mode || 'on', teach: eff.teach !== false,
         messages: installed[0] ? await projects.messages(installed[0].dir) : null,
         plugin: (readJson(path.join(PLUGIN_SRC, '.claude-plugin', 'plugin.json')) || {}).version || null });
     }

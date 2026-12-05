@@ -171,14 +171,14 @@ describe('approval', () => {
 })
 
 describe('settings', () => {
-  test('defaults: suggest, 200k (0.6.6), keep-warm on (1 h only), no standing permission, no renewal in SDK sessions, 85k start', () => {
-    expect(DEFAULTS).toMatchObject({ renewal: 'suggest', renewalThreshold: 200_000, keepWarm: 'on', keepWarm5m: false, keepWarmMinContext: 100_000, renewalStanding: false, renewalSdk: false, renewalStartEstimate: 85_000 })
+  test('defaults: suggest, 250k (0.8.5), keep-warm on (1 h only), no standing permission, no renewal in SDK sessions, 85k start', () => {
+    expect(DEFAULTS).toMatchObject({ renewal: 'suggest', renewalThreshold: 250_000, keepWarm: 'on', keepWarm5m: false, keepWarmMinContext: 100_000, renewalStanding: false, renewalSdk: false, renewalStartEstimate: 85_000 })
     expect(settingsFrom(DEFAULTS, { renewalSdk: true, renewalStartEstimate: 60_000 }).settings).toMatchObject({ renewalSdk: true, renewalStartEstimate: 60_000 })
     expect(settingsFrom(DEFAULTS, { renewalSdk: 'yes', renewalStartEstimate: 5 }).problems.length).toBe(2)
   })
   test('bad values keep the earlier one', () => {
     const r = settingsFrom(DEFAULTS, { renewal: 'always', renewalThreshold: 500, keepWarm: true, keepWarm5m: 'yes' })
-    expect(r.settings).toMatchObject({ renewal: 'suggest', renewalThreshold: 200_000, keepWarm: 'on', keepWarm5m: false })
+    expect(r.settings).toMatchObject({ renewal: 'suggest', renewalThreshold: 250_000, keepWarm: 'on', keepWarm5m: false })
     expect(r.problems.length).toBe(4)
     expect(settingsFrom(DEFAULTS, { renewalThreshold: 30_000, renewal: 'on' }).settings).toMatchObject({ renewalThreshold: 30_000, renewal: 'on' })
   })

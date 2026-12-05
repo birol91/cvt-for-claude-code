@@ -171,7 +171,7 @@
     function effective() { return (settings && settings.effective) || {}; }
     function threshold() {
       const v = effective().renewalThreshold ?? settings?.overrides?.renewalThreshold;
-      return Number.isFinite(v) && v > 0 ? v : 200000;  // the plugin's default since 0.6.6
+      return Number.isFinite(v) && v > 0 ? v : 250000;  // the plugin's default since 0.8.5
     }
 
     /** Level counts and activity of one day over every session (today, else the last day with turns). */

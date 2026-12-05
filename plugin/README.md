@@ -25,7 +25,7 @@ level by itself. Every turn is logged, and `/cvt report` shows what CVT did and 
 mode, which only recorded what CVT would do, is gone.)
 
 It also manages the context. Every request re-reads the whole conversation, so a large session makes every message
-dear. When the context passes a threshold (200k) and a turn ends at a task boundary, CVT asks at once whether to renew
+dear. When the context passes a threshold (250k) and a turn ends at a task boundary, CVT asks at once whether to renew
 (0.7.1), prepares a handoff note meanwhile and offers a fresh session that continues from it; it switches only when you approve, and `/resume`
 brings the old session back. During breaks it keeps the prompt cache warm. Both act only in mode `on` (manual or auto).
 
@@ -244,7 +244,7 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
 
 ## Session renewal
 
-- **When.** All of these hold: the context is at least `renewalThreshold` (200k); nothing has happened for 5 s (0.7.1; 60 s before, which a person who keeps talking never left; no
+- **When.** All of these hold: the context is at least `renewalThreshold` (250k); nothing has happened for 5 s (0.7.1; 60 s before, which a person who keeps talking never left; no
   message, no model request, no tool); no turn is running; no subagent or teammate is unfinished; CVT's own ledger of
   background work is empty (it sees a background Bash or Agent start and its notification; a Monitor, a cron or a
   wakeup makes it unsure, and unsure counts as busy); the last turn ended at a task boundary (not with a question to
@@ -385,7 +385,7 @@ Plugin options (`userConfig`, shown in `/config`):
 | `summarySources` | `claude-md,recent-files` | not used yet (project summary) |
 | `pilotCapture` | `false` | pilot only: keep the classifier's input for labeling (see Privacy) |
 | `renewal` | `suggest` | `off`, `suggest` (offer, switch on approval), `on` (also renews on your standing permission); acts only in mode `on` |
-| `renewalThreshold` | `200000` | the context, in tokens, from which a renewal is offered |
+| `renewalThreshold` | `250000` | the context, in tokens, from which a renewal is offered |
 | `keepWarm` | `on` | keep the 1-hour prompt cache warm during breaks (mode `on`) |
 | `keepWarm5m` | `false` | also keep a 5-minute cache warm |
 | `keepWarmMinContext` | `100000` | the least context worth a keep-warm ping |

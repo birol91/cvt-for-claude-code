@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const THRESHOLDS = [100000, 200000, 500000, 750000, 1000000];
+const THRESHOLDS = [250000, 500000, 750000, 1000000];
 const ALLOWED = { mode: v => ['off', 'on'].includes(v), teach: v => typeof v === 'boolean', renewalThreshold: v => THRESHOLDS.includes(v),
   renewal: v => ['off', 'suggest', 'on'].includes(v), renewalStanding: v => typeof v === 'boolean' };
 /** The Renewal choice in the settings view (2026-12-05): Off, Ask (suggest), Auto (on + the standing permission). */

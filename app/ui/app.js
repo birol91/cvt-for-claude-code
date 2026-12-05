@@ -4,10 +4,10 @@
   const $ = id => document.getElementById(id);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   $('stage').appendChild(svg);
-  const g = window.CVTGears.buildGears(svg, { mini: true, tone: 'soft' });   // option D (2026-12-05): soft, fading when idle
+  const g = window.CVTGears.buildGears(svg, { mini: true, idleOpacity: 1 });   // the first look again (2026-12-05, the author): full tone, no fading when idle
 
   const recent = (ts, ms) => Date.now() - Date.parse(ts) < ms;
-  const THRESHOLDS = [100000, 200000, 500000, 750000, 1000000];
+  const THRESHOLDS = [250000, 500000, 750000, 1000000];
   const lvl = l => (typeof l === 'string' ? l : typeof l === 'number' ? String(l) : '—');
   const api = window.cvt || {};
   const HINT = $('setupMsg').textContent;
@@ -21,8 +21,8 @@
     const cur = typeof state.source === 'string' ? state.source : state.source && state.source.dir;
     const html = list.map(s => `<option value="${esc(val(s))}"${val(s) === cur ? ' selected' : ''}>${esc(label(s))}</option>`).join('');
     if (sel.innerHTML !== html) sel.innerHTML = html;
-    // the renewal threshold: five choices, plus the value in force when it is another one
-    const thr = state.threshold || 200000;
+    // the renewal threshold: four choices, plus the value in force when it is another one
+    const thr = state.threshold || 250000;
     const th = [...new Set([...THRESHOLDS, thr])].sort((x, y) => x - y)
       .map(v => `<option value="${v}"${v === thr ? ' selected' : ''}>${v >= 1e6 ? `${v / 1e6}M` : `${Math.round(v / 1000)}k`}</option>`).join('');
     if ($('thresholdSel').innerHTML !== th) $('thresholdSel').innerHTML = th;
@@ -78,7 +78,7 @@
     renderSettings(state);
     renderLive(state);
     const turns = state.turns || [];
-    g.setThreshold(state.threshold || 200000);
+    g.setThreshold(state.threshold || 250000);
 
     const n = (state.session && state.session.n) || 1;
     const sid = state.session && state.session.id;
@@ -134,18 +134,17 @@
     g.setActive(level, null); g.rotateTo(level, { work: false });
   }
 
-  // Working (the gears turn in place) while the shown session's question waits, a turn runs (a ctx line newer than its
-  // last turn line) or a line came in the last few seconds; idle (slow, faded) otherwise; still with CVT off.
+  // Working (the gears turn in place) while the shown session's question waits or a turn runs (a ctx line newer than its
+  // last turn line); idle (slow, dimmer) otherwise; still with CVT off. A line that just came no longer counts: the turn
+  // line itself kept the gears working ~8 s after the answer (removed 2026-12-05, the author).
   let lastState = null;
-  const WORK_MS = 8000;
   function motion() {
     const st = lastState;
     if (!st) return;
     const sid = st.session && st.session.id;
     const row = (st.live || []).find(s => s.id === sid);
-    const recentLine = st.session && st.session.last && Date.now() - Date.parse(st.session.last) < WORK_MS;
     const off = (st.mode || '') === 'off';
-    g.setMotion(off ? 'still' : (st.teach || (row && row.busy) || recentLine) ? 'working' : 'idle');
+    g.setMotion(off ? 'still' : (st.teach || (row && row.busy)) ? 'working' : 'idle');
   }
   setInterval(motion, 1000);
 
