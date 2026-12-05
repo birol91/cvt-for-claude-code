@@ -246,7 +246,7 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
 
 - **When.** All of these hold: the context is at least `renewalThreshold` (250k); nothing has happened for 5 s (0.7.1; 60 s before, which a person who keeps talking never left; no
   message, no model request, no tool); no turn is running; no subagent or teammate is unfinished; CVT's own ledger of
-  background work is empty (it sees a background Bash or Agent start and its notification; a Monitor, a cron or a
+  background work is empty (it sees a background Bash or Agent start and its notification, or the agent's `[Subagent hand-back]` message (0.8.6); a Monitor, a cron or a
   wakeup makes it unsure, and unsure counts as busy); the last turn ended at a task boundary (not with a question to
   you, unless the context is already 100k past the threshold (0.6.10: the note carries the question), a failure, a red test or build, or a short message that asked again); the prompt cache is warm (the last
   write at most ~50 minutes old, ~4.75 minutes on a 5-minute cache, and no sleep since: a note forked on a cold cache

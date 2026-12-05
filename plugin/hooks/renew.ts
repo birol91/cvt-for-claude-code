@@ -88,6 +88,8 @@ const fresh = () => ({
 /** Everything about the running session; `bg`, the clock and the timer outlive a /clear. */
 let rs = fresh()
 let bg = { open: 0, unknown: false }
+/** A background agent's result handed back to the session (0.8.6). */
+const HAND_BACK = /^\s*<agent-message\b[^>]*>\s*\[Subagent hand-back\]/
 let lastActivity = 0
 let lastUser = 0
 let lastTick = 0
@@ -262,6 +264,9 @@ export async function onPrompt($: EngineInterface, e: { text?: string; turnId?: 
   const kind = e.origin?.kind ?? ''
   if (kind === 'sdk') sdk = true
   if (kind === 'task-notification') bg.open = Math.max(0, bg.open - 1)
+  // 0.8.6: a background agent comes back as a meta prompt `<agent-message from="…">[Subagent hand-back] …`, not as a
+  // task notification; uncounted, its job stayed open and no renewal was offered again (Holo, 2026-12-05)
+  else if (HAND_BACK.test(e.text ?? '')) bg.open = Math.max(0, bg.open - 1)
   if (kind === 'scheduled-trigger') bg.unknown = true
   if (!isUserOrigin(e.origin) || e.isMeta) return {}
   lastActivity = lastUser = now

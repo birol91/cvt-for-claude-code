@@ -1152,6 +1152,16 @@ describe('approval: a bare "devir" only over an open offer', () => {
     await toolTurn($, w, 'run it', [{ tool: 'Bash', command: 'sleep 100', run_in_background: true }])
     expect(String((await cvt($, 'devir')).text)).toContain('1 background job(s) still running')
   })
+  test("0.8.6: a background agent's hand-back closes its job (it comes as a meta prompt, not a task notification)", async ($, on) => {
+    const w = renewWorld(on)
+    await start($)
+    await toolTurn($, w, 'run the tests in an agent', [{ tool: 'Agent', prompt: 'run the tests', run_in_background: true }])
+    expect(String((await cvt($, 'status')).text)).toContain('background jobs: 1')
+    // seen live in Claude Holo (2026-12-05): the agent's result is handed back like this, and the job stayed open
+    await $.prompt.submit({ text: '<agent-message from="a2c0f4df0358f8872">\n[Subagent hand-back] The text below is the result.', wait: false, isMeta: true, origin: { kind: 'composer' } })
+    expect(String((await cvt($, 'status')).text)).toContain('background jobs: 0')
+    expect(String((await cvt($, 'devir')).text)).not.toContain('background job')
+  })
 })
 
 describe('renewal: the state machine and its processes', () => {
