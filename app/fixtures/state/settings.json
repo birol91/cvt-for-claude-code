@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "version": "0.5.1",
+  "updated": "2026-12-01T10:38:00.000Z",
+  "overrides": {
+    "mode": "on",
+    "keepWarmMinContext": 40000
+  },
+  "set_by": {
+    "mode": {
+      "by": "/cvt (composer)",
+      "ts": "2026-12-01T10:38:00.000Z"
+    }
+  },
+  "effective": {
+    "mode": "on",
+    "fixedLevel": "user",
+    "classifierModel": "claude-haiku-5-5",
+    "classifierEffort": "low",
+    "timeoutMs": 1500,
+    "summarySources": "claude-md,recent-files",
+    "pilotCapture": false,
+    "renewal": "suggest",
+    "renewalThreshold": 150000,
+    "renewalStanding": false,
+    "renewalStandingAsked": true,
+    "keepWarm": "on",
+    "keepWarm5m": false,
+    "keepWarmMinContext": 40000,
+    "renewalSdk": false,
+    "renewalStartEstimate": 85000,
+    "lessonsFrozen": true,
+    "profilePinned": [
+      "vault-ops"
+    ]
+  }
+}

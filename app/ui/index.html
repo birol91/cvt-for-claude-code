@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
+<title>CVT for Claude</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="top">
+  <button data-mode="manual" title="First Enter: CVT proposes a level; change it if you like; second Enter sends">MANUAL</button>
+  <button data-mode="auto" title="One Enter: CVT picks the level and sends it">AUTO</button>
+</div>
+
+<div class="mid">
+  <div class="stage" id="stage"></div>
+  <div class="settings" id="settings" hidden>
+    <div class="eyebrow">Settings</div>
+    <div class="row"><span>CVT</span>
+      <div class="power" id="power" title="Off: CVT does nothing"><button data-power="on">ON</button><button data-power="off">OFF</button></div>
+    </div>
+    <div class="row"><span>Context</span><select id="thresholdSel" title="The context size at which CVT offers to renew the session"></select></div>
+    <div class="row"><span>Renewal</span><select id="renewalSel" title="What CVT does when the context passes the threshold">
+      <option value="off">Off · never renew</option><option value="ask">Ask · renew when you say so</option><option value="auto">Auto · after 3 quiet minutes</option></select></div>
+    <div class="row col"><span>Before renewing</span><input id="msgSave" maxlength="500" placeholder="e.g. Save where we are, the decisions and open items to my notes." title="Sent to the old session before it is cleared, so it saves its progress first (empty: no save step)"></div>
+    <div class="row col"><span>New session asks</span><input id="msgLoad" maxlength="500" placeholder="e.g. Read where we left off from my notes." title="Added to the new session's first message, after the handoff note (empty: none)"></div>
+    <div class="hint" id="msgHint">Used at the next renewal of a session opened after the change.</div>
+    <div class="row"><span>Source</span><select id="sourceSel" title="Data source"></select><button id="addSource" title="Add a state folder">＋</button></div>
+    <div class="row"><span>Projects</span><button id="setupBtn" title="Choose a project folder; CVT is turned on there, in MANUAL">Setup…</button></div>
+    <div id="projects"></div>
+    <div class="hint" id="setupMsg">After Setup or Remove, reopen the open session in that project.</div>
+    <div class="row end"><button id="minBtn">Minimize</button><button id="quitBtn">Quit</button></div>
+    <div class="about" id="about"></div>
+  </div>
+</div>
+
+<div class="live" id="live" title="Sessions you are working in. Click one to stay on it; click again to follow the latest."></div>
+
+<div class="bottom">
+  <div class="brand">CVT <span>for Claude</span></div>
+  <button id="settingsBtn" title="Settings">⚙</button>
+</div>
+
+<script src="gears.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

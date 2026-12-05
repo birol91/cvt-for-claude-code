@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CVT for Claude Code — a continuously variable transmission</title>
+<style>
+  :root {
+    --bg1: #0a0f1e; --bg2: #141c36; --panel: rgba(22, 30, 56, .72); --line: rgba(160, 180, 230, .14);
+    --text: #e8ecf7; --muted: #94a0bd;
+    --low: #34d1bf; --medium: #4f9dff; --high: #f5c542; --xhigh: #ff5d73; --sun: #f4a259; --vault: #b48cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    background:
+      radial-gradient(1200px 700px at 30% 40%, #1b2650 0%, transparent 60%),
+      radial-gradient(900px 600px at 85% 90%, #2a1a3e 0%, transparent 55%),
+      linear-gradient(160deg, var(--bg1), var(--bg2));
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .35;
+    background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 40px 40px; mask-image: radial-gradient(circle at 35% 45%, black 20%, transparent 75%);
+  }
+  .wrap { max-width: 1360px; margin: 0 auto; padding: 30px 28px 40px; position: relative; }
+  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 34px; letter-spacing: -.5px; font-weight: 750; }
+  header h1 span { background: linear-gradient(90deg, var(--low), var(--medium), var(--high), var(--xhigh));
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .ver { font-size: 13px; font-weight: 700; color: var(--vault); border: 1px solid var(--vault); border-radius: 999px; padding: 2px 10px; }
+  header p { flex-basis: 100%; margin: 2px 0 0; color: var(--muted); font-size: 16px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(360px, .9fr); gap: 28px; margin-top: 20px; align-items: start; }
+  @media (max-width: 1020px) { .grid { grid-template-columns: 1fr; } }
+
+  .stage { position: relative; width: 100%; max-width: 660px; margin: 0 auto; }
+  .stage svg { width: 100%; aspect-ratio: 1 / 1; overflow: visible; display: block; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px 20px;
+    backdrop-filter: blur(10px); box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+  .card + .card { margin-top: 14px; }
+  .eyebrow { font-size: 11.5px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); font-weight: 650; }
+
+  /* context gauge */
+  .ctxcard { margin-top: 10px; }
+  .ctxhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .ctxval { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .ctxval small { font-size: 13px; color: var(--muted); font-weight: 500; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
+    background: rgba(255,255,255,.03); transition: all .4s; }
+  .chip.hot { color: #ffb36b; border-color: #ffb36b; box-shadow: 0 0 14px rgba(255,179,107,.35); }
+  .chip.sess { color: var(--vault); border-color: rgba(180,140,255,.5); }
+  .gauge { position: relative; height: 16px; border-radius: 999px; background: rgba(255,255,255,.06); margin-top: 10px; overflow: hidden; }
+  .gfill { position: absolute; inset: 0 auto 0 0; width: 10%; border-radius: 999px;
+    background: linear-gradient(90deg, #34d1bf, #4f9dff 45%, #f5c542 70%, #ff5d73);
+    background-size: 160% 100%; transition: width 1s cubic-bezier(.4,0,.2,1); }
+  .thr { position: absolute; top: -4px; bottom: -4px; left: 66.67%; width: 2px; background: #fff; opacity: .8; }
+  .scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .scale span:nth-child(3) { color: #fff; }
+
+  .msg { margin-top: 10px; display: flex; gap: 10px; align-items: flex-start; }
+  .avatar { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+    background: #2a355a; font-size: 13px; font-weight: 700; }
+  .bubble { background: #212c50; border: 1px solid var(--line); border-radius: 4px 14px 14px 14px;
+    padding: 10px 14px; min-height: 44px; font-size: 15.5px; flex: 1; }
+  .bubble.event { background: rgba(180,140,255,.08); border-color: rgba(180,140,255,.35); border-radius: 14px; color: #dccbff; }
+  .caret { display: inline-block; width: 2px; height: 1.05em; background: var(--text); vertical-align: -2px;
+    margin-left: 2px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .decision { margin-top: 12px; display: flex; align-items: center; gap: 12px; min-height: 42px; flex-wrap: wrap; }
+  .sunchip { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13.5px; }
+  .sunchip i { width: 12px; height: 12px; border-radius: 50%; background: var(--sun); box-shadow: 0 0 12px var(--sun); }
+  .level { font-weight: 750; font-size: 20px; padding: 3px 14px; border-radius: 999px; border: 1.5px solid currentColor;
+    transition: color .4s, box-shadow .4s; }
+  .tag { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: rgba(148,160,189,.15); color: var(--muted); }
+  .tag.sub { background: rgba(52,209,191,.12); color: var(--low); }
+  .reason { color: var(--muted); font-size: 13.5px; margin-top: 4px; min-height: 21px; }
+  .steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; min-height: 26px; }
+  .step { font-size: 12px; padding: 3px 9px; border-radius: 8px; border: 1px solid currentColor;
+    background: color-mix(in srgb, currentColor 12%, transparent); opacity: 0; transform: translateY(4px);
+    transition: opacity .3s, transform .3s; }
+  .step.on { opacity: 1; transform: none; }
+  .step.first { font-weight: 700; }
+
+  .renew { margin-top: 12px; border: 1px solid rgba(180,140,255,.45); background: rgba(180,140,255,.08);
+    border-radius: 14px; padding: 12px 14px; display: none; }
+  .renew.show { display: block; animation: pop .35s ease-out; }
+  @keyframes pop { from { transform: scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
+  .renew b { color: #dccbff; }
+  .renew .btns { display: flex; gap: 8px; margin-top: 10px; }
+  .renew .yes { background: #6b4fd6; border-color: #8f74ff; }
+  .renew .stage-line { font-size: 13px; color: #dccbff; margin-top: 8px; min-height: 20px; }
+
+  .controls { display: flex; gap: 8px; margin-top: 12px; }
+  button { font: inherit; font-size: 13px; color: var(--text); background: #26325a; border: 1px solid var(--line);
+    border-radius: 10px; padding: 6px 12px; cursor: pointer; }
+  button:hover { filter: brightness(1.15); }
+
+  .levels { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-top: 8px; }
+  .lv { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 10px; border: 1px solid transparent;
+    cursor: pointer; font-size: 13px; }
+  .lv.active { border-color: currentColor; background: color-mix(in srgb, currentColor 10%, transparent); }
+  .lv i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; flex: none; }
+  .lv b { min-width: 52px; }
+  .lv span { color: var(--muted); }
+
+  .gains { display: grid; gap: 10px; margin-top: 10px; }
+  .gh { display: grid; grid-template-columns: 150px 1fr 74px; align-items: center; gap: 10px; font-size: 13px; }
+  .gh .lab { color: var(--muted); }
+  .gh.total .lab, .gh.total .num { color: var(--text); font-weight: 700; }
+  .bar { position: relative; height: 10px; background: rgba(255,255,255,.05); border-radius: 999px; }
+  .rng { position: absolute; top: 0; bottom: 0; border-radius: 999px; }
+  .target { position: absolute; top: -5px; bottom: -5px; width: 2px; background: #fff; opacity: .75; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .gsub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .gsec { font-size: 12.5px; font-weight: 650; color: var(--text); margin-top: 6px; }
+
+  .map { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin-top: 8px; font-size: 13px; }
+  .map dt { font-weight: 650; white-space: nowrap; }
+  .map dd { margin: 0; color: var(--muted); }
+
+  .rules { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; justify-content: center; }
+  .rule { font-size: 12.5px; color: var(--muted); padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.03); }
+  .rule b { color: var(--text); font-weight: 650; }
+  footer { text-align: center; color: #66708c; font-size: 12px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>CVT for <span>Claude Code</span></h1><span class="ver">plugin 0.8.4</span>
+    <p>A continuously variable transmission: the model stays the same; the effort of every message follows the work, the cache (context) fills as the gears turn; past 200k CVT asks at once and renews the session when you approve. The default mode is MANUAL: CVT proposes the level, you confirm or change it.</p>
+  </header>
+
+  <div class="grid">
+    <div>
+      <div class="stage">
+        <svg id="gears" viewBox="-285 -285 570 570" role="img"
+             aria-label="Planetary gear: Haiku 5.5 in the centre, low, medium, high and xhigh around it; the ring is the fixed model; a subagent satellite gear outside">
+          <defs>
+            <radialGradient id="gRing" cx="50%" cy="40%" r="65%">
+              <stop offset="0" stop-color="#c7cede"/><stop offset=".6" stop-color="#8790a6"/><stop offset="1" stop-color="#4b5368"/>
+            </radialGradient>
+            <radialGradient id="gSun" cx="40%" cy="35%" r="70%">
+              <stop offset="0" stop-color="#ffd29a"/><stop offset=".55" stop-color="#f4a259"/><stop offset="1" stop-color="#c4582c"/>
+            </radialGradient>
+            <radialGradient id="gCarrier" cx="50%" cy="45%" r="60%">
+              <stop offset="0" stop-color="#34416a"/><stop offset="1" stop-color="#1a2240"/>
+            </radialGradient>
+            <radialGradient id="gHub" cx="45%" cy="40%" r="70%">
+              <stop offset="0" stop-color="#2c3558"/><stop offset="1" stop-color="#121830"/>
+            </radialGradient>
+            <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+            <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+              <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000" flood-opacity=".45"/>
+            </filter>
+            <path id="ringText" d="M -248 0 A 248 248 0 0 0 248 0"/>
+            <path id="cacheText" d="M 0 -232 A 232 232 0 1 1 -0.01 -232"/>
+          </defs>
+
+          <g id="marker">
+            <text x="0" y="-252" text-anchor="middle" fill="#94a0bd" font-size="11" letter-spacing="2" font-weight="650">THIS TURN'S EFFORT</text>
+            <path id="markerTri" d="M -9 -240 L 9 -240 L 0 -224 Z" fill="#fff"/>
+          </g>
+
+          <!-- context arc: fills clockwise from the top as the context grows; 200k threshold tick (2/3 of the 300k scale) -->
+          <g id="ctxArc">
+            <circle r="220" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="8"/>
+            <circle id="arcFill" r="220" fill="none" stroke="#34d1bf" stroke-width="8" stroke-linecap="round"
+                    transform="rotate(-90)" style="transition: stroke-dasharray 1s cubic-bezier(.4,0,.2,1), stroke .6s"/>
+            <line x1="-183.3" y1="105.8" x2="-197.2" y2="113.8" transform="rotate(0)" stroke="#fff" stroke-width="2.5"/>
+            <text x="-212" y="139" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">200k</text>
+            <text x="-212" y="152" text-anchor="middle" fill="#94a0bd" font-size="9.5">renewal</text>
+            <text id="cacheLabel" font-size="12" letter-spacing="5" font-weight="700" fill="#94a0bd" style="transition: fill .6s">
+              <textPath href="#cacheText" startOffset="4%">CACHE</textPath>
+            </text>
+          </g>
+          <g id="ctxRead" font-weight="700" text-anchor="middle">
+            <text x="-222" y="-238" fill="#94a0bd" font-size="10.5" letter-spacing="1.5">CACHE / CONTEXT</text>
+            <text id="ctxBig" x="-222" y="-218" fill="#fff" font-size="20">40k</text>
+            <text id="ctxSess" x="-222" y="-202" fill="#b48cff" font-size="10.5">Session #1</text>
+          </g>
+          <circle id="wave" r="0" fill="none" stroke="#b48cff" stroke-width="10" opacity="0" pointer-events="none"/>
+          <g id="ring" filter="url(#shadow)"></g>
+          <text fill="#94a0bd" font-size="12" letter-spacing="4" font-weight="650">
+            <textPath href="#ringText" startOffset="50%" text-anchor="middle">FIXED MODEL · NEVER CHANGES</textPath>
+          </text>
+
+          <g id="carrier"></g>
+          <g id="planets"></g>
+          <g id="sun" filter="url(#shadow)"></g>
+          <g pointer-events="none">
+            <text y="-2" text-anchor="middle" fill="#fff" font-size="17" font-weight="750">Haiku 5.5</text>
+            <text y="14" text-anchor="middle" fill="#ffd29a" font-size="10">classifier</text>
+          </g>
+
+          <!-- subagent satellite -->
+          <g id="sat" style="opacity: 0; transition: opacity .5s">
+            <line x1="150" y1="-150" x2="200" y2="-200" stroke="#5b6a96" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <g transform="translate(222 -222)">
+              <g id="satSpin"></g>
+              <circle r="11" fill="url(#gHub)" stroke="#34d1bf" stroke-width="2"/>
+            </g>
+            <text x="222" y="-172" text-anchor="middle" fill="#34d1bf" font-size="11.5" font-weight="700">subagent</text>
+            <text id="satLabel" x="222" y="-158" text-anchor="middle" fill="#94a0bd" font-size="10.5">Explore · logged: low</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="card ctxcard">
+        <div class="ctxhead">
+          <div><div class="eyebrow">Cache / context</div><div class="ctxval" id="ctxVal">40k <small>/ threshold 200k</small></div></div>
+          <div class="chips">
+            <span class="chip sess" id="sessChip">Session #1</span>
+            <span class="chip" id="cacheChip">♨ cache</span>
+          </div>
+        </div>
+        <div class="gauge"><div class="gfill" id="gfill"></div><div class="thr"></div></div>
+        <div class="scale"><span>0</span><span>100k</span><span>200k · renewal threshold</span><span>300k</span></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="eyebrow" id="eyebrowMsg">Your message</div>
+        <div class="msg"><div class="avatar" id="avatar">B</div><div class="bubble" id="bubble"></div></div>
+        <div class="decision">
+          <div class="sunchip"><i></i>Haiku 5.5</div><div style="color:var(--muted)">→</div>
+          <div class="level" id="level">high</div>
+          <span class="tag" id="skip" hidden>short ack · same level</span>
+          <span class="tag" id="pickTag" hidden></span>
+          <span class="tag sub" id="subTag" hidden></span>
+        </div>
+        <div class="reason" id="reason"></div>
+        <div class="steps" id="steps"></div>
+
+        <div class="renew" id="renew">
+          <div><b>Context <span id="rnCtx">213k</span>; renew the session?</b> The handoff note is being prepared. To approve, type "renew" or press the button.</div>
+          <div class="btns"><button class="yes" id="rnYes">renew</button><button id="rnNo">Not now</button></div>
+          <div class="stage-line" id="rnStage"></div>
+        </div>
+
+        <div class="controls">
+          <button id="playBtn">⏸ Pause</button><button id="nextBtn">Next step →</button><button id="resetBtn">↺ Restart</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="eyebrow">Measured (one test: the same 140 messages, against a fixed high without CVT)</div>
+        <div class="gains" id="gains"></div>
+        <div class="gsub">Each row is a single run; quality is a blind review out of 5 (its run-to-run noise is about 0.25). With CVT picking the levels, cost and time went down and so did the review score in this run. Most of the saving comes from renewing the context.</div>
+      </div>
+
+      <div class="card">
+        <div class="eyebrow">Effort levels</div>
+        <div class="levels" id="levels"></div>
+        <dl class="map">
+          <dt style="color:var(--sun)">Sun</dt><dd>Haiku 5.5 picks the level of every message</dd>
+          <dt>Planets</dt><dd>low · medium · high · xhigh</dd>
+          <dt>Ring</dt><dd>The fixed model; a change of effort keeps the cache</dd>
+          <dt style="color:var(--low)">Satellite</dt><dd>A subagent takes its parent's level; CVT only logs the level it would pick</dd>
+          <dt style="color:var(--vault)">Cache</dt><dd>The arc around the ring: it fills as the gears turn with every message. Past 200k, when a turn ends, CVT asks at once; say "renew" and it moves to a fresh session with a handoff note (saving to your own notes first, if you set that up). A big context makes the gears heavy</dd>
+          <dt style="color:var(--medium)">Mode</dt><dd>OFF · MANUAL (CVT proposes, you confirm; the default) · AUTO (CVT sends by itself; only you turn it on)</dd>
+          <dt style="color:var(--high)">Learning</dt><dd>In MANUAL, correcting a kind of message upward twice makes a floor, downward three times (on two days) a cap; no downward rule for judgment work</dd>
+          <dt style="color:#ffb36b">♨ Cache</dt><dd>Refreshed before it expires while you are away (up to 4 hours)</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+
+  <div class="rules">
+    <span class="rule">The level is set <b>once per message</b> and holds for the turn</span>
+    <span class="rule"><b>max</b> only by hand</span>
+    <span class="rule">Unsure: <b>up</b>; an error → <b>your own level</b></span>
+    <span class="rule">A renewal <b>only with your approval</b>, at a task boundary</span>
+    <span class="rule"><b>Values you gave</b> survive a renewal: never changed, asked about</span>
+    <span class="rule">Default <b>MANUAL</b>: CVT proposes, you confirm</span>
+    <span class="rule"><b>xhigh</b> only from you or after a failed turn</span>
+  </div>
+  <footer>CVT for Claude Code · plugin 0.8.4 · a personal project, not affiliated with Anthropic</footer>
+</div>
+
+<script>
+(() => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const LEVELS = [
+    { key: 'low',    color: '#34d1bf', desc: 'reading a result, one command' },
+    { key: 'medium', color: '#4f9dff', desc: 'a small, clear change' },
+    { key: 'high',   color: '#f5c542', desc: 'multi-file work, an unclear bug' },
+    { key: 'xhigh',  color: '#ff5d73', desc: 'only you pick it, or after a failed turn' },
+  ];
+  // Scenario (MANUAL): CVT proposes, the person confirms or changes; a break shows keep-warm; a turn that ends past 200k shows the renewal question.
+  const SCRIPT = [
+    { t: 'msg', text: 'Did that test come out 0 or 1? Have a look.', level: 0, proposed: 1, reason: 'CVT proposed medium; you picked low. Your pick wins: corrections on this kind of message add up to a rule.', steps: ['Read'], grow: 8 },
+    { t: 'msg', text: "Update the install command in the README.", level: 1, reason: 'One small change with a known cause.', steps: ['Read', 'Edit'], grow: 15 },
+    { t: 'msg', text: 'The tests fail now and then; find out why.', level: 2, reason: 'A bug of unknown cause, several files.',
+      steps: ['Agent: Explore', 'Read', 'Bash', 'Edit', 'Bash'], grow: 60, sub: 'Explore · logged: low' },
+    { t: 'break', minutes: 58 },
+    { t: 'msg', text: 'ok, go on', level: null, reason: 'A short ack: not classified, the previous level stays.', steps: ['Edit', 'Bash'], grow: 20 },
+    { t: 'msg', text: 'Redesign the log module: privacy, the report, export.', level: 2, reason: 'An architecture decision, many parts and risky: high. CVT never picks xhigh by itself.',
+      steps: ['Read', 'Read', 'Grep', 'Write', 'Edit', 'Bash'], grow: 70 },
+    { t: 'idle' },
+    { t: 'msg', text: 'Shorten the title of this chart.', level: 0, reason: 'A one-line change; in the new session, with a small context.', steps: ['Edit'], grow: 5 },
+  ];
+  // One test, single runs (cost, time, blind-review quality).
+  const GAINS = [
+    { sec: 'Cost' },
+    { lab: 'CVT picks the level', lo: 28, hi: 28, color: '#b48cff', txt: '−28%' },
+    { sec: 'Time' },
+    { lab: 'CVT picks the level', lo: 13, hi: 13, color: '#b48cff', txt: '−13%' },
+    { sec: 'Quality (without → with CVT)' },
+    { lab: 'CVT picks the level', lo: 0, hi: 0, color: '#ff5d73', txt: '4.8 → 3.9' },
+  ];
+
+  // ---------- gears ----------
+  const ZS = 20, ZP = 16, ZR = 52, M = 6.5, RP = M * ZP / 2, A = M * (ZS + ZP) / 2;
+  const PHI = LEVELS.map((_, i) => -Math.PI / 2 + i * Math.PI / 2);
+  const P = (r, a) => `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
+  function gearPath(z, internal, m = M) {
+    const p = 2 * Math.PI / z, rp = m * z / 2;
+    const root = internal ? rp + 1.25 * m : rp - 1.25 * m, tip = internal ? rp - m : rp + m;
+    const wr = .34 * p, wt = .17 * p;
+    let d = '';
+    for (let k = 0; k < z; k++) {
+      const a = k * p;
+      d += k === 0 ? `M${P(root, a - wr)}` : `A${root} ${root} 0 0 1 ${P(root, a - wr)}`;
+      d += `L${P(tip, a - wt)}A${tip} ${tip} 0 0 1 ${P(tip, a + wt)}L${P(root, a + wr)}`;
+    }
+    return d + `A${root} ${root} 0 0 1 ${P(root, -wr)}Z`;
+  }
+  const el = (tag, attrs, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const deg = r => r * 180 / Math.PI;
+  const P0 = PHI.map(f => f + Math.PI + f * ZS / ZP - Math.PI / ZP);
+  const R0 = PHI[0] - ((PHI[0] - P0[0]) * ZP - Math.PI) / ZR;
+
+  const ring = document.getElementById('ring');
+  el('path', { d: `M 208 0 A 208 208 0 1 1 -208 0 A 208 208 0 1 1 208 0 Z ${gearPath(ZR, true)}`, 'fill-rule': 'evenodd',
+    fill: 'url(#gRing)', stroke: '#2a3145', 'stroke-width': 1.2, transform: `rotate(${deg(R0)})` }, ring);
+  el('circle', { r: 208, fill: 'none', stroke: 'rgba(255,255,255,.25)', 'stroke-width': 1 }, ring);
+  for (let k = 0; k < 10; k++) {
+    const a = k * Math.PI / 5 + Math.PI / 10;
+    el('circle', { cx: 194 * Math.cos(a), cy: 194 * Math.sin(a), r: 4.2, fill: '#2b3247', stroke: '#9aa3b8', 'stroke-width': .8 }, ring);
+  }
+  const carrier = document.getElementById('carrier');
+  el('circle', { r: 142, fill: 'url(#gCarrier)', stroke: 'rgba(160,180,230,.25)', 'stroke-width': 1.2 }, carrier);
+  PHI.forEach(f => {
+    const b = f + Math.PI / 4;
+    el('circle', { cx: 84 * Math.cos(b), cy: 84 * Math.sin(b), r: 5, fill: '#0f1428', stroke: '#5b6a96', 'stroke-width': 1 }, carrier);
+  });
+  const planetsG = document.getElementById('planets');
+  const planets = LEVELS.map((lv, i) => {
+    const g = el('g', { style: 'cursor:pointer' }, planetsG);
+    const spin = el('g', {}, g);
+    el('path', { d: gearPath(ZP, false), fill: lv.color, stroke: 'rgba(0,0,0,.35)', 'stroke-width': 1 }, spin);
+    el('circle', { r: RP - 14, fill: 'rgba(0,0,0,.18)' }, spin);
+    for (let k = 0; k < 6; k++) {
+      const a = k * Math.PI / 3;
+      el('circle', { cx: 25 * Math.cos(a), cy: 25 * Math.sin(a), r: 3.2, fill: 'rgba(0,0,0,.35)' }, spin);
+    }
+    el('circle', { r: 21, fill: 'url(#gHub)', stroke: lv.color, 'stroke-width': 3 }, g);
+    const t = el('text', { 'text-anchor': 'middle', y: 5, fill: '#fff', 'font-size': 14, 'font-weight': 750 }, g);
+    t.textContent = lv.key;
+    g.addEventListener('click', () => { pause(); manual(i); });
+    return { g, spin };
+  });
+  const sun = document.getElementById('sun');
+  el('path', { d: gearPath(ZS, false), fill: 'url(#gSun)', stroke: 'rgba(0,0,0,.35)', 'stroke-width': 1 }, sun);
+  el('circle', { r: 44, fill: 'url(#gHub)', stroke: '#ffd29a', 'stroke-width': 2 }, sun);
+  for (let k = 0; k < 8; k++) {
+    const a = k * Math.PI / 4;
+    el('circle', { cx: 51.5 * Math.cos(a), cy: 51.5 * Math.sin(a), r: 2.6, fill: 'rgba(0,0,0,.35)' }, sun);
+  }
+  const satSpin = document.getElementById('satSpin');
+  el('path', { d: gearPath(10, false, 4.2), fill: '#34d1bf', stroke: 'rgba(0,0,0,.35)', 'stroke-width': 1 }, satSpin);
+
+  let theta = 0, satAngle = 0, satOn = false;
+  function draw(tc) {
+    const ts = tc * (ZS + ZR) / ZS;
+    carrier.setAttribute('transform', `rotate(${deg(tc)})`);
+    sun.setAttribute('transform', `rotate(${deg(ts)})`);
+    planets.forEach((p, i) => {
+      const f = PHI[i] + tc, tp = P0[i] + tc - (ts - tc) * ZS / ZP;
+      p.g.setAttribute('transform', `translate(${A * Math.cos(f)} ${A * Math.sin(f)})`);
+      p.spin.setAttribute('transform', `rotate(${deg(tp)})`);
+    });
+  }
+  (function satLoop() {
+    if (satOn) { satAngle += 2.2; satSpin.setAttribute('transform', `rotate(${satAngle})`); }
+    requestAnimationFrame(satLoop);
+  })();
+  const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  function rotateTo(i) {
+    const target = -Math.PI / 2 - PHI[i];
+    const delta = ((target - theta) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+    if (delta < .01) return Promise.resolve();
+    const load = 0.75 + Math.min(ctx, 225) / 225 * 0.9; // a big context makes the gears heavy and slow
+    const from = theta, dur = (900 + delta * 420) * load, t0 = performance.now();
+    return new Promise(res => {
+      const frame = now => {
+        const k = Math.min(1, (now - t0) / dur);
+        theta = from + delta * ease(k); draw(theta);
+        k < 1 ? requestAnimationFrame(frame) : res();
+      };
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // One full turn while Claude works: the chosen planet comes back to the top, the cache arc fills on the way.
+  function spinWork(grow) {
+    const from = theta, base = ctx, load = 0.75 + Math.min(ctx, 225) / 225 * 0.9;
+    const dur = 1700 * load, t0 = performance.now();
+    return new Promise(res => {
+      const frame = now => {
+        const k = Math.min(1, (now - t0) / dur), e = ease(k);
+        theta = from + 2 * Math.PI * e; draw(theta);
+        setCtx(base + grow * e);
+        k < 1 ? requestAnimationFrame(frame) : res();
+      };
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // ---------- panel ----------
+  const $ = id => document.getElementById(id);
+  const rows = LEVELS.map((lv, i) => {
+    const r = document.createElement('div');
+    r.className = 'lv'; r.style.color = lv.color;
+    r.innerHTML = `<i></i><b>${lv.key}</b><span>${lv.desc}</span>`;
+    r.onclick = () => { pause(); manual(i); };
+    $('levels').appendChild(r);
+    return r;
+  });
+  const gainsBox = $('gains');
+  const SCALE = 50; // bar = 0..50 %
+  GAINS.forEach(g => {
+    if (g.sec) { const d = document.createElement('div'); d.className = 'gsec'; d.textContent = g.sec; gainsBox.appendChild(d); return; }
+    const row = document.createElement('div');
+    row.className = 'gh' + (g.total ? ' total' : '');
+    row.innerHTML = `<span class="lab">${g.lab}</span><div class="bar"><div class="rng" style="left:${g.lo / SCALE * 100}%;width:${(g.hi - g.lo) / SCALE * 100}%;background:${g.color}"></div>` +
+      `<div class="rng" style="left:0;width:${g.lo / SCALE * 100}%;background:${g.color};opacity:.35"></div>` +
+      `</div><span class="num">${g.txt}</span>`;
+    gainsBox.appendChild(row);
+  });
+
+  let current = 2, ctx = 40, session = 1, token = 0;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  function setCtx(v) {
+    ctx = v;
+    $('ctxVal').innerHTML = `${Math.round(v)}k <small>/ threshold 200k</small>`;
+    $('gfill').style.width = `${Math.min(100, v / 300 * 100)}%`;
+    $('gfill').style.backgroundPosition = `${Math.min(100, v / 300 * 100)}% 0`;
+    const C = 2 * Math.PI * 220, f = Math.min(v, 300) / 300;
+    $('arcFill').style.strokeDasharray = `${(C * f).toFixed(1)} ${C.toFixed(1)}`;
+    $('arcFill').style.stroke = v >= 200 ? '#ff5d73' : v >= 120 ? '#f5c542' : '#34d1bf';
+    $('cacheLabel').setAttribute('fill', v >= 200 ? '#ff8a9a' : v >= 120 ? '#f5d77a' : '#94a0bd');
+    $('ctxBig').textContent = `${Math.round(v)}k`;
+  }
+  function setActive(i) {
+    const lv = LEVELS[i];
+    $('level').textContent = lv.key; $('level').style.color = lv.color; $('level').style.boxShadow = `0 0 18px ${lv.color}55`;
+    $('markerTri').setAttribute('fill', lv.color);
+    rows.forEach((r, k) => r.classList.toggle('active', k === i));
+    planets.forEach((p, k) => {
+      p.g.setAttribute('filter', k === i ? 'url(#glow)' : '');
+      p.g.style.filter = k === i ? '' : 'saturate(.45) brightness(.62)';
+    });
+  }
+  function clearTurn() {
+    $('skip').hidden = true; $('subTag').hidden = true; $('pickTag').hidden = true; $('reason').textContent = ''; $('steps').innerHTML = '';
+    $('bubble').classList.remove('event'); $('avatar').textContent = 'U'; $('eyebrowMsg').textContent = "Your message";
+  }
+  async function typeText(text, my) {
+    $('bubble').innerHTML = '<span class="caret"></span>';
+    for (let k = 1; k <= text.length; k++) {
+      if (my !== token) return false;
+      $('bubble').innerHTML = `${text.slice(0, k).replace(/</g, '&lt;')}<span class="caret"></span>`;
+      await sleep(26);
+    }
+    await sleep(220);
+    return my === token;
+  }
+
+  async function runMsg(m, my) {
+    clearTurn();
+    if (!(await typeText(m.text, my))) return;
+    const next = m.level === null ? current : m.level;
+    // MANUAL: the first Enter shows CVT's proposal; the person confirms it or picks another level, the second Enter sends.
+    if (m.level !== null) {
+      const prop = m.proposed ?? m.level;
+      $('pickTag').hidden = false; $('pickTag').textContent = `CVT's pick: ${LEVELS[prop].key} · Enter: send`;
+      await rotateTo(prop); if (my !== token) return;
+      setActive(prop); await sleep(700); if (my !== token) return;
+      $('pickTag').textContent = prop === m.level ? `confirmed: ${LEVELS[m.level].key}` : `your pick: ${LEVELS[m.level].key} (CVT proposed ${LEVELS[prop].key})`;
+    }
+    if (m.level === null) $('skip').hidden = false; else await rotateTo(next);
+    if (my !== token) return;
+    current = next; setActive(current); $('reason').textContent = m.reason;
+    if (m.sub) { $('subTag').hidden = false; $('subTag').textContent = `subagent: ${m.sub}`; $('satLabel').textContent = m.sub;
+      $('sat').style.opacity = 1; satOn = true; }
+    const spin = spinWork(m.grow);
+    const color = LEVELS[current].color, chips = ['1. istek · mesaj', ...m.steps.map(s => s), 'cevap'];
+    for (let k = 0; k < chips.length; k++) {
+      const c = document.createElement('span');
+      const isSub = chips[k].startsWith('Agent');
+      c.className = 'step' + (k === 0 ? ' first' : ''); c.style.color = isSub ? LEVELS[0].color : color;
+      c.textContent = k === 0 ? `${chips[k]} → ${LEVELS[current].key}` : (isSub ? `${chips[k]} (logged: would be low)` : `tool: ${chips[k]}`);
+      if (k === chips.length - 1) c.textContent = 'cevap';
+      $('steps').appendChild(c);
+      await sleep(130); if (my !== token) return; c.classList.add('on');
+    }
+    await spin;
+    await sleep(400);
+    satOn = false; $('sat').style.opacity = 0;
+  }
+
+  async function runBreak(ev, my) {
+    clearTurn();
+    $('eyebrowMsg').textContent = 'Mola'; $('avatar').textContent = '☕'; $('bubble').classList.add('event');
+    $('bubble').textContent = `a ${ev.minutes}-minute break…`;
+    await sleep(900); if (my !== token) return;
+    $('cacheChip').classList.add('hot'); $('cacheChip').textContent = '♨ cache tazelendi';
+    $('bubble').textContent = `${ev.minutes} min break: the cache was refreshed with a tiny request before it expired (≈ $0.02). ` +
+      'On your return the context was not written again (≈ $0.50 saved).';
+    await sleep(2600); if (my !== token) return;
+    $('cacheChip').classList.remove('hot'); $('cacheChip').textContent = '♨ cache';
+  }
+
+  async function runIdle(my, auto = true) {
+    if (ctx < 200) return;
+    clearTurn();
+    // 0.7.1: no minute of silence; the question comes a few seconds after the turn ends and the note is prepared meanwhile.
+    $('eyebrowMsg').textContent = 'Tur bitti'; $('avatar').textContent = '⏱'; $('bubble').classList.add('event');
+    $('bubble').textContent = `The turn ended at a task boundary · context ${Math.round(ctx)}k ≥ 200k · CVT asks at once`;
+    await sleep(900); if (my !== token) return;
+    $('rnCtx').textContent = `${Math.round(ctx)}k`; $('rnStage').textContent = '';
+    $('renew').classList.add('show');
+    const answer = await new Promise(res => {
+      $('rnYes').onclick = () => res(true); $('rnNo').onclick = () => res(false);
+      if (auto && playing) setTimeout(() => res(true), 1800);
+    });
+    if (my !== token) return;
+    if (!answer) { $('rnStage').textContent = 'Fine; I will not ask again until the context grows by 100k. Any time: /cvt renew'; await sleep(1800);
+      $('renew').classList.remove('show'); return; }
+    for (const line of ['📝 Finishing the handoff note: decisions, the values you gave, finished work and files, open items…', '✍ If set up, the old session first saves to your own notes…', '↻ Clearing the session; the note goes before your next message…']) {
+      $('rnStage').textContent = line; await sleep(900); if (my !== token) return;
+    }
+    session += 1; $('sessChip').textContent = `Session #${session}`; $('ctxSess').textContent = `Session #${session}`;
+    wave(); setCtx(50);
+    $('rnStage').textContent = `✓ The new session is ready: context ${Math.round(ctx)}k. Every step now reads about 4 times less; the old session comes back with /resume.`;
+    await sleep(2000);
+    $('renew').classList.remove('show');
+  }
+
+  function wave() {
+    const w = $('wave'), t0 = performance.now();
+    const frame = now => {
+      const k = Math.min(1, (now - t0) / 1100);
+      w.setAttribute('r', 40 + k * 200); w.setAttribute('opacity', (1 - k) * .9); w.setAttribute('stroke-width', 12 - k * 9);
+      if (k < 1) requestAnimationFrame(frame); else w.setAttribute('opacity', 0);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  function manual(i) {
+    token++; clearTurn(); $('renew').classList.remove('show');
+    $('bubble').textContent = `(${LEVELS[i].key} picked)`; rotateTo(i).then(() => { current = i; setActive(i); $('reason').textContent = LEVELS[i].desc; });
+  }
+
+  let playing = true, idx = 0, timer;
+  async function runStep() {
+    const my = ++token, ev = SCRIPT[idx % SCRIPT.length];
+    if (idx % SCRIPT.length === 0 && idx > 0) { session = 1; $('sessChip').textContent = 'Session #1'; $('ctxSess').textContent = 'Session #1'; setCtx(40); }
+    idx++;
+    if (ev.t === 'msg') await runMsg(ev, my);
+    else if (ev.t === 'break') await runBreak(ev, my);
+    else await runIdle(my);
+  }
+  async function loop() {
+    if (!playing) return;
+    await runStep();
+    if (playing) timer = setTimeout(loop, 2400);
+  }
+  const playBtn = $('playBtn');
+  function pause() { playing = false; clearTimeout(timer); playBtn.textContent = '▶ Oynat'; }
+  playBtn.onclick = () => { if (playing) pause(); else { playing = true; playBtn.textContent = '⏸ Pause'; loop(); } };
+  $('nextBtn').onclick = () => { pause(); runStep(); };
+  $('resetBtn').onclick = () => { pause(); token++; idx = 0; session = 1; $('sessChip').textContent = 'Session #1'; $('ctxSess').textContent = 'Session #1'; setCtx(40);
+    clearTurn(); $('renew').classList.remove('show'); playing = true; playBtn.textContent = '⏸ Pause'; loop(); };
+
+  theta = -Math.PI / 2 - PHI[current]; draw(theta); setActive(current); setCtx(40);
+  loop();
+})();
+</script>
+</body>
+</html>

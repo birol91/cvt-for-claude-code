@@ -1,0 +1,148 @@
+{
+  "name": "cvt",
+  "version": "0.8.4",
+  "description": "CVT for Claude Code: picks the reasoning effort (low, medium, high, xhigh) once per user message and holds it for the turn; the model never changes. A small classifier (Haiku) reads each message with the previous turn, and safety rules decide: never below your level when unsure, at least high after a failure or for irreversible work, at most one level down in ongoing work, and personal lessons from your explicit feedback after a lowered turn raise floors (frozen by default until the evaluation). You can also control it by writing to Claude (a bolder change must quote your own message, which names CVT), and tell it to use a lower level for a kind of message; in on mode it can learn that by itself after 20 clean turns, and the first correction undoes it. By default (manual: mode on with teach) it shows the level it proposes at your first Enter and sends at the level you confirm or pick; your picks become rules. With teach off (auto) it sends its level by itself. Logs every turn and reports levels, cost and signals. Offers to renew a large session through a handoff note and keeps the prompt cache warm during breaks. Manual by default. Not affiliated with Anthropic.",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "userConfig": {
+    "mode": {
+      "type": "string",
+      "title": "Mode",
+      "description": "off: does nothing. on: sends its level; with teach (the default) you confirm or change it first (manual), without teach it sends it by itself (auto). /cvt manual|auto|on|off overrides this.",
+      "options": [
+        "off",
+        "on"
+      ],
+      "default": "on"
+    },
+    "fixedLevel": {
+      "type": "string",
+      "title": "Interim fixed level (classifier off)",
+      "description": "user (default): the classifier decides. Any level: the classifier is off and CVT would use this level for every routed message (the interim rule of 0.1-0.3; for tests).",
+      "options": [
+        "user",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default": "user"
+    },
+    "classifierModel": {
+      "type": "string",
+      "title": "Classifier model",
+      "description": "Full model id of the classifier, called once per routed message on the session's own client.",
+      "default": "claude-haiku-5-5"
+    },
+    "classifierEffort": {
+      "type": "string",
+      "title": "Classifier effort",
+      "description": "The classifier's own effort (low by default: it picks one label).",
+      "options": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "low"
+    },
+    "timeoutMs": {
+      "type": "number",
+      "title": "Classifier soft deadline (ms)",
+      "description": "How long a turn waits for the classifier before it runs at your own level; a later answer is only logged (late). 100-60000. Measured live (0.4.1): median ~0.67 s, p90 ~0.8 s, slowest ~1.9 s.",
+      "default": 2000
+    },
+    "summarySources": {
+      "type": "string",
+      "title": "Project summary sources (not used yet)",
+      "description": "What the classifier's project summary is built from (a later version).",
+      "default": "claude-md,recent-files"
+    },
+    "pilotCapture": {
+      "type": "boolean",
+      "title": "Pilot: keep classifier inputs",
+      "description": "Pilot only. Keeps the classifier's input for each routed message in the state folder's pilot/ (local, secrets masked), deleted after 7 days. Off by default.",
+      "default": false
+    },
+    "lessonsFrozen": {
+      "type": "boolean",
+      "title": "Freeze personal lessons",
+      "description": "Off by default: CVT learns all the time (2026-12-01). When on, no new lessons are written and the ones in force do not change. A lesson is written after you ask for more on a turn CVT ran below your level; automatic down lessons need 20 clean turns; a down lesson you ask for in your own words and your manual-mode picks apply either way.",
+      "default": false
+    },
+    "renewal": {
+      "type": "string",
+      "title": "Session renewal",
+      "description": "off: never. suggest: when the context passes the threshold and a turn ends at a task boundary, ask at once, prepare a handoff note meanwhile and offer a fresh session; it switches only when you approve (/cvt devir). on: also renews without asking if you gave a standing permission (/cvt devir hep). Acts only in mode on. Turn on only after the renewal quality test.",
+      "options": [
+        "off",
+        "suggest",
+        "on"
+      ],
+      "default": "suggest"
+    },
+    "renewalThreshold": {
+      "type": "number",
+      "title": "Renewal threshold (tokens)",
+      "description": "The context size from which a renewal is offered (10000-2000000).",
+      "default": 200000
+    },
+    "keepWarm": {
+      "type": "string",
+      "title": "Keep the cache warm",
+      "description": "on: while you are away, a tiny tool-less request shortly before the 1-hour prompt cache expires keeps it (only at 100k+ context, at most 4 hours, never mid-turn). Mode on only.",
+      "options": [
+        "off",
+        "on"
+      ],
+      "default": "on"
+    },
+    "keepWarm5m": {
+      "type": "boolean",
+      "title": "Keep a 5-minute cache warm too",
+      "description": "Also ping a 5-minute cache, every ~4.5 minutes while idle. Off by default: rarely worth it.",
+      "default": false
+    },
+    "keepWarmMinContext": {
+      "type": "number",
+      "title": "Keep-warm minimum context (tokens)",
+      "description": "The least context worth a keep-warm ping (10000-2000000).",
+      "default": 100000
+    },
+    "renewalSdk": {
+      "type": "boolean",
+      "title": "Renew SDK sessions too",
+      "description": "In an SDK session (Claude Holo, claude -p) renewal is off: the host renews through its own layer (cvt_handoff, carry.json). Turn this on to let CVT renew there itself. Keep-warm is not affected.",
+      "default": false
+    },
+    "renewalStartEstimate": {
+      "type": "number",
+      "title": "New session start estimate (tokens)",
+      "description": "What a renewed session starts at before its note (it reads CLAUDE.md and design notes back in; measured 60-114k). The offer's size range and the report's renewal saving use it (10000-2000000).",
+      "default": 85000
+    },
+    "renewalSave": {
+      "type": "string",
+      "title": "Renewal: save prompt",
+      "description": "Empty by default. A prompt CVT sends in the old session after you approve a renewal and before it clears the session, so the session saves itself to your own notes or memory first (for example \"save our progress to my notes\"). CVT waits for that turn to end, then renews. At most 500 characters. Only from this option: settings.json and Claude cannot set it.",
+      "default": ""
+    },
+    "renewalLoad": {
+      "type": "string",
+      "title": "Renewal: load request",
+      "description": "Empty by default. Added after the handoff note in the new session's first message, so it reads your notes back (for example \"read where we left off from my notes\"). At most 500 characters. Only from this option.",
+      "default": ""
+    },
+    "profilePinned": {
+      "type": "string",
+      "title": "Project profile: pinned skills",
+      "description": "Comma-separated skill names the project profile never shortens (vault-ops is pinned in any case). 0.5.1: the profile is logged only (would and would_miss lines, profile.jsonl); nothing the model sees changes.",
+      "default": "vault-ops"
+    },
+    "teach": {
+      "type": "boolean",
+      "title": "Teach mode",
+      "description": "On by default (manual). On: the first Enter on a message shows the level CVT proposes (dim, after your text) and holds the message; a button above the prompt picks another level; the second Enter sends it at that level. Your picks are kept (teach.jsonl, no text) and, become a floor after two picks up on a kind of message, a cap after three down on two days (never for judgment work); safety rules still win, and after a failure or for irreversible work the message goes at least at high. Picks across projects can make general rules. Off (auto): CVT sends its level without your confirmation. /cvt manual|auto (or /cvt teach on|off) overrides this.",
+      "default": true
+    }
+  }
+}

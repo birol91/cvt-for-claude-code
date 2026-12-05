@@ -1,0 +1,49 @@
+{
+  "name": "cvt-monitor",
+  "productName": "CVT for Claude",
+  "version": "0.3.0",
+  "description": "CVT for Claude: shows the CVT for Claude Code plugin's decisions live and sets its mode (local)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "demo": "electron . --fixture",
+    "snapshot": "electron . --fixture --snapshot snapshots/mini.png",
+    "test": "node test/model.test.js && node test/projects.test.js",
+    "build": "electron-builder --mac dir --arm64"
+  },
+  "devDependencies": {
+    "electron": "44.9.2",
+    "electron-builder": "26.17.0"
+  },
+  "allowScripts": {
+    "electron-winstaller": false
+  },
+  "build": {
+    "appId": "dev.cvt-for-claude-code.app",
+    "productName": "CVT for Claude",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**/*",
+      "ui/**/*",
+      "fixtures/**/*",
+      "package.json",
+      "build/icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "../plugin",
+        "to": "plugin"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "icon": "build/icon.icns"
+    }
+  }
+}

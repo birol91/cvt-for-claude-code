@@ -1,0 +1,14 @@
+{
+  "name": "cvt-for-claude-code",
+  "owner": {
+    "name": "cvt-for-claude-code"
+  },
+  "plugins": [
+    {
+      "name": "cvt",
+      "source": "./plugin",
+      "version": "0.8.4",
+      "description": "Picks the reasoning effort of every message from how hard the work is; the model never changes. Not affiliated with Anthropic."
+    }
+  ]
+}
