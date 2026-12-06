@@ -861,7 +861,8 @@ describe('renewal: the switch', () => {
     expect(w.prompts.at(-1)).toBe('kasaya kaydet')
     expect(w.origins.at(-1)).toMatchObject({ kind: 'plugin', name: 'cvt' })
     expect(w.commands.includes('clear')).toBe(false)
-    expect(renewals(w)).toEqual(['accept', 'prepare', 'note', 'save'])
+    // 0.8.9: the save starts at the approval, while the note is in work
+    expect(renewals(w)).toEqual(['accept', 'save', 'prepare', 'note'])
     // a message typed while it saves waits for the new session
     const typed = await $.prompt.submit({ text: 'bir şey daha', wait: false, origin: { kind: 'composer' } })
     expect(String(typed.drop)).toContain('in the new session')
@@ -879,7 +880,7 @@ describe('renewal: the switch', () => {
     expect(sent).toContain('Önce notun altındaki, kullanıcının bu devir için kendi ayarladığı isteğini yap')
     expect(sent).toContain('Kullanıcının devir isteği (CVT ayarı renewalLoad, kullanıcının kendi metni): en son nerede kalmıştık, kasadan al')
     expect(sent.endsWith('bir şey daha')).toBe(true)
-    expect(renewals(w)).toEqual(['accept', 'prepare', 'note', 'save', 'queue', 'saved', 'switch'])
+    expect(renewals(w)).toEqual(['accept', 'save', 'prepare', 'note', 'queue', 'saved', 'switch'])
     // its turn (the engine puts "The cvt plugin sent a message:" before a plugin's prompt): the pickup at its end
     w.step.usage = SMALL
     await $.turn.start({ text: `The cvt plugin sent a message:\n${sent}`, turnId: 'first' })
@@ -990,6 +991,32 @@ describe('renewal: the switch', () => {
     const w = saveWorld(on, 'low')
     await switched($, w, 'renew')
     expect(w.prompts.at(-1)).toBe('kasaya kaydet')
+  })
+  // 0.8.9 (the author): the save turn does not wait for the handoff note: approved while the note is still in work, the save
+  // starts at once; the switch follows when both are done (before: the note first, then the save, one after the other).
+  test('0.8.9: approved before the note is ready: the save turn starts at once; the switch waits for both', { options: { mode: 'on', teach: false, renewalSave: 'kasaya kaydet' } }, async ($, on) => {
+    const w = saveWorld(on, 'low')
+    const base = w.fork.answer
+    let release = () => {}
+    w.fork.answer = e => new Promise(r => { release = () => r(base(e)) })
+    await start($)
+    await turn($, w, '!düşün neden?', { effort: 'medium' })
+    await w.clock.advance(70_000)
+    await cvt($, 'renew')
+    await w.clock.advance(100)
+    expect(w.prompts.at(-1)).toBe('kasaya kaydet')
+    expect(renewals(w)).toContain('save')
+    expect(renewals(w)).not.toContain('note')
+    expect(await saveTurn($, w)).toBe('high')
+    await w.clock.advance(100)
+    expect(renewals(w)).toContain('saved')
+    expect(w.commands.includes('clear')).toBe(false)
+    release()
+    await w.clock.advance(200)
+    expect(w.commands).toContain('clear')
+    const r = renewals(w)
+    expect(r.indexOf('saved')).toBeLessThan(r.indexOf('note'))
+    expect(r.filter(e => e === 'save').length).toBe(1)
   })
   test('0.8.7: renew takes low, medium, high or xhigh; max and others are refused', async ($, on) => {
     renewWorld(on)

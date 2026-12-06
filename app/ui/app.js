@@ -144,7 +144,7 @@
     const sid = st.session && st.session.id;
     const row = (st.live || []).find(s => s.id === sid);
     const off = (st.mode || '') === 'off';
-    g.setMotion(off ? 'still' : (st.teach || (row && row.busy)) ? 'working' : 'idle');
+    g.setMotion(off ? 'still' : (st.teach || st.renewing || (row && row.busy)) ? 'working' : 'idle');  // a renewal too (2026-12-06)
   }
   setInterval(motion, 1000);
 

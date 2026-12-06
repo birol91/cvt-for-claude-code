@@ -52,6 +52,8 @@
             s.renewal.push(l);
             if (l.event === 'pickup' && l.old_session) prevOf.set(l.new_session || id, l.old_session);
             if ((l.event === 'switch' || l.event === 'auto') && l.renewal_id) switchOf.set(l.renewal_id, l.old_session || id);
+            // 2026-12-06: the new session's start names its renewal, so it joins the chain before its pickup
+            if (l.event === 'session-start' && l.renewal_id) s.renewalId = l.renewal_id;
             break;
           case 'keepwarm': s.keepwarm.push(l); break;
           case 'subagent': s.subagents.push(l); break;
@@ -105,6 +107,21 @@
       const ids = [id], seen = new Set(ids);
       for (let p = prev(id); p && !seen.has(p); p = prev(p)) { ids.unshift(p); seen.add(p); }
       return ids;
+    }
+
+    /**
+     * 2026-12-06 (the author): a renewal in progress on this session's chain: approved (`accept`) and not yet picked up by the
+     * new session (or cancelled, declined, expired, failed); at most 15 minutes. The gears turn meanwhile.
+     */
+    const RENEWAL_ENDS = new Set(['pickup', 'cancel', 'decline', 'expire', 'error']);
+    function renewing(id, now = Date.now()) {
+      const evs = chain(id).flatMap(x => sessions.get(x)?.renewal || []).sort((a, b) => t(a.ts) - t(b.ts));
+      let on = false, at = 0;
+      for (const l of evs) {
+        if (l.event === 'accept') { on = true; at = t(l.ts); }
+        else if (RENEWAL_ENDS.has(l.event)) on = false;
+      }
+      return on && now - at < 15 * 60 * 1000;
     }
 
     /** Sessions, most recently written first. */
@@ -239,6 +256,7 @@
         // Teach mode: a proposal waits for the person's second Enter when its line is newer than the last turn line.
         teach: s && s.teach && (!s.turns.length || t(s.teach.ts) > t(s.turns[s.turns.length - 1].ts)) ? s.teach : null,
         teachOn: !!eff.teach,
+        renewing: s ? renewing(id, now) : false,
         hafiza,
       };
     }

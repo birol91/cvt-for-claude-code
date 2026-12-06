@@ -51,6 +51,8 @@ const fresh = () => ({
   /** 0.8.8: CVT sent the new session's first message itself (renewalLoad set), at this level (null: R.SAVE_EFFORT). */
   autoLoad: false,
   loadLevel: null as Level | null,
+  /** 0.8.9: the save turn started early, while the note was still in work ('running'), and has ended ('done'). */
+  early: 'none' as 'none' | 'running' | 'done',
   /** 0.6.6: the offer is past the daily or the chain cap ('daily-cap' | 'task-cap'): it asks, and says so. */
   overCap: null as string | null,
   /** 0.6.8: the frame waiting for the person's first message in the new session (sent before it, one turn). */
@@ -292,10 +294,11 @@ export async function onPrompt($: EngineInterface, e: { text?: string; turnId?: 
   }
   rs.pickupHold = false
   const phase = rs.machine.phase
-  if (phase === 'preparing' || phase === 'offered' || phase === 'approved') {
+  if ((phase === 'preparing' || phase === 'offered' || phase === 'approved') && rs.early !== 'running') {
     await stale($, 'user-message', now)
-  } else if (phase === 'switching' || phase === 'saving') {
-    step('user-message', now)
+  } else if (phase === 'switching' || phase === 'saving' || rs.early === 'running') {
+    // 0.8.9: during the early save too, a message waits for the new session (it does not cancel the renewal)
+    if (rs.early !== 'running') step('user-message', now)
     rs.queue.push(text)
     await log($, { kind: 'renewal', event: 'queue', renewal_id: rs.renewalId })
     return { drop: 'CVT: the session is being renewed; your message will be sent in the new session right after the handoff note.' }
@@ -341,7 +344,7 @@ export function takeFramePrefix(): string | null {
 }
 
 /** 0.6.8: the old session is saving itself now. */
-export const savingNow = (): boolean => rs.machine.phase === 'saving'
+export const savingNow = (): boolean => rs.machine.phase === 'saving' || rs.early === 'running'
 /** 0.8.7: the save turn's level: the one named on approval, else R.SAVE_EFFORT. */
 export const saveEffort = (): Level => rs.saveLevel ?? R.SAVE_EFFORT
 /** 0.8.7: the turn now running carries the handoff note (the new session's first message). */
@@ -382,7 +385,8 @@ export async function turnStart($: EngineInterface, text: string): Promise<'hand
     return 'held'
   }
   const phase = rs.machine.phase
-  if (phase === 'preparing' || phase === 'offered' || phase === 'approved') await stale($, 'turn', await $.clock.now())
+  // 0.8.9: the early save turn (CVT's own, while the note is in work) does not make the note stale
+  if ((phase === 'preparing' || phase === 'offered' || phase === 'approved') && rs.early !== 'running') await stale($, 'turn', await $.clock.now())
   return null
 }
 
@@ -457,8 +461,14 @@ export async function turnEnd($: EngineInterface, t: {
     // file (the work's own size), and that phase ran 35 min slower: 0.6.11 measures at the end again.
     await pickupDone($, t.context)
   }
+  // 0.8.9: the early save turn ended; the switch follows the note (at once if the note is already there)
+  if (rs.early === 'running') {
+    rs.early = 'done'
+    await log($, { kind: 'renewal', event: 'saved', renewal_id: rs.renewalId, context_before: t.context, why: 'early' })
+    if (rs.machine.phase === 'approved') scheduleSwitch($)
+  }
   // 0.6.4: the save turn (renewalSave) ended; a person's message meanwhile waited in the queue. Now the switch.
-  if (rs.machine.phase === 'saving') {
+  else if (rs.machine.phase === 'saving') {
     await log($, { kind: 'renewal', event: 'saved', renewal_id: rs.renewalId, context_before: t.context })
     scheduleSwitch($)
   }
@@ -551,10 +561,31 @@ export async function approve($: EngineInterface, by: string, level?: Level): Pr
   if (action === 'prepare') {
     const gen = begin(now)
     $.clock.after(10, () => void prepareDetached($, gen))
+    await saveEarly($, s)
     await view($)
     return 'CVT: preparing the handoff note (~15–30 s); the switch happens by itself when it is ready. If you send a message meanwhile, the switch is cancelled and the message runs in this session.'
   }
+  await saveEarly($, s)
   return 'CVT: preparing the handoff note; the switch happens by itself when it is ready.'
+}
+
+/**
+ * 0.8.9 (the author): approved while the note is still in work, the save turn (renewalSave) starts at once instead of after
+ * the note: the old session saves itself while the fork writes the note, and the switch follows when both are done.
+ */
+async function saveEarly($: EngineInterface, s: Settings) {
+  if (!s.renewalSave || rs.machine.phase !== 'preparing' || !rs.machine.approved || rs.early !== 'none') return
+  rs.early = 'running'
+  await log($, { kind: 'renewal', event: 'save', renewal_id: rs.renewalId, context_before: rs.context, why: 'early' })
+  // From a timer, as the switch: a prompt submitted inside the command's own hook is refused.
+  $.clock.after(20, () => void safely($, 'early save', async () => {
+    try {
+      await $.prompt.submit({ text: s.renewalSave })
+    } catch (err) {
+      rs.early = 'none'  // the save could not start: it runs after the note, as before
+      await log($, { kind: 'renewal', event: 'error', renewal_id: rs.renewalId, why: `save:${err instanceof Error ? err.message : String(err)}` })
+    }
+  }, undefined))
 }
 
 /** /cvt devir hep | off | hayır | durum. */
@@ -607,6 +638,7 @@ function begin(now: number): number {
   rs.renewalId = `r-${iso(now).replace(/[-:]/g, '').slice(0, 15)}-${Math.floor(now % 1000).toString().padStart(3, '0')}`
   rs.note = null
   rs.noteStale = false
+  rs.early = 'none'
   return ++rs.gen
 }
 
@@ -742,7 +774,8 @@ async function doSwitch($: EngineInterface) {
   const now = await $.clock.now()
   // 0.6.4 (Phase 8 test 2, the author: renewal through the vault): with a save prompt the old session first saves itself
   // to the person's own memory, as they did by hand ("kasaya kaydet"); the switch follows when that turn ends.
-  if (rs.machine.phase === 'approved' && s.renewalSave && rs.note) {
+  if (rs.machine.phase === 'approved' && rs.early === 'running') return  // 0.8.9: the early save ends first
+  if (rs.machine.phase === 'approved' && s.renewalSave && rs.note && rs.early !== 'done') {
     step('save', now)
     await log($, { kind: 'renewal', event: 'save', renewal_id: rs.note.renewalId, context_before: rs.note.context })
     try {
@@ -758,8 +791,8 @@ async function doSwitch($: EngineInterface) {
   if (step(wasSaving ? 'saved' : 'begin', now) !== 'begin' || !rs.note) return
   const note = rs.note
   const auto = rs.auto
-  // Messages held while the old session saved itself go to the new session too.
-  if (!wasSaving) rs.queue = []
+  // Messages held while the old session saved itself (0.8.9: early too) go to the new session too.
+  if (!wasSaving && rs.early !== 'done') rs.queue = []
   await log($, { kind: 'renewal', event: auto ? 'auto' : 'switch', renewal_id: note.renewalId, context_before: note.context, note_tokens: note.tokens, old_session: note.oldSession })
   if (auto) await log($, { kind: 'renewal', event: 'switch', renewal_id: note.renewalId, context_before: note.context, note_tokens: note.tokens, old_session: note.oldSession, why: 'auto' })
   counts = null

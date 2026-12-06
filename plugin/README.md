@@ -310,7 +310,8 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
   to switch while a subagent runs, a background job is open, or after a Monitor, cron or wakeup it cannot follow, and
   says why.
 - **Saving to your own notes first** (0.6.4, optional): with `renewalSave` set (for example "save our progress to my
-  notes"), after you approve CVT sends that prompt in the old session and waits for its turn to end, so the session
+  notes"), after you approve CVT sends that prompt in the old session (0.8.9: at once, while the handoff note is still
+  being written, so the two run side by side; the switch follows when both are done) and waits for its turn to end, so the session
   writes itself to your own memory with its full context; a message you type meanwhile is held for the new session.
   That save turn's level (0.8.7): the one you named (`/cvt renew high`); else in MANUAL CVT asks you for it when you
   approve (high when the question cannot be shown or is dismissed; an SDK host names it itself). In the terminal (and

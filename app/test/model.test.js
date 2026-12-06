@@ -171,5 +171,24 @@ assert.strictEqual(m2.latest(), 'z');
     assert.deepStrictEqual(fs.readdirSync(sdir), ['settings.json']);
     fs.rmSync(sdir, { recursive: true, force: true });
   }
+  // 2026-12-06: a renewal in progress turns the gears: from the approval to the new session's pickup
+  {
+    const r = createModel();
+    const at = s => `2026-12-06T09:00:${s}Z`, now = Date.parse(at('59'));
+    r.ingest('old', [{ ts: at('00'), kind: 'turn', session: 'old', sent: 'medium', context_tokens: 300000 },
+      { ts: at('05'), kind: 'renewal', event: 'offer', session: 'old', renewal_id: 'r9' }]);
+    assert.strictEqual(r.view('old', now).renewing, false, 'an offer alone is no renewal');
+    r.ingest('old', [{ ts: at('10'), kind: 'renewal', event: 'accept', session: 'old', renewal_id: 'r9' },
+      { ts: at('20'), kind: 'renewal', event: 'note', session: 'old', renewal_id: 'r9' },
+      { ts: at('30'), kind: 'renewal', event: 'switch', session: 'old', renewal_id: 'r9', old_session: 'old' }]);
+    assert.strictEqual(r.view('old', now).renewing, true, 'approved: the note, the save and the switch');
+    r.ingest('new', [{ ts: at('31'), kind: 'renewal', event: 'session-start', session: 'new', renewal_id: 'r9' }]);
+    assert.strictEqual(r.view('new', now).renewing, true, 'the new session before its pickup');
+    r.ingest('new', [{ ts: at('45'), kind: 'renewal', event: 'pickup', session: 'new', renewal_id: 'r9', old_session: 'old', new_session: 'new' }]);
+    assert.strictEqual(r.view('new', now).renewing, false, 'picked up: done');
+    const c = createModel();
+    c.ingest('x', [{ ts: at('10'), kind: 'renewal', event: 'accept', session: 'x' }, { ts: at('12'), kind: 'renewal', event: 'cancel', session: 'x' }]);
+    assert.strictEqual(c.view('x', now).renewing, false, 'cancelled');
+  }
   console.log('ok: model and watcher');
 })().catch(e => { console.error(e); process.exit(1); });

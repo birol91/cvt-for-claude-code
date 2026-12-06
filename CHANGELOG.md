@@ -3,6 +3,14 @@
 What changed in each published version of the plugin. The version in force is the one in
 `plugin/.claude-plugin/plugin.json`.
 
+## 0.8.9 (2026-12-06)
+
+- The save turn ("save to your own notes first", `renewalSave`) no longer waits for the handoff note: approved while
+  the note is still being written, it starts at once and the two run side by side; the switch follows when both are
+  done. A message you type meanwhile waits for the new session. In a terminal check, approval to switch went from
+  13.7 s to 8.6 s.
+- App: the gears keep turning through a renewal, from your approval to the new session's first answer.
+
 ## 0.8.8 (2026-12-06)
 
 - With "New session asks" (`renewalLoad`) set, the new session starts at once: right after the switch CVT sends the
