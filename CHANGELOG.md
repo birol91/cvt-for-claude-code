@@ -3,6 +3,12 @@
 What changed in each published version of the plugin. The version in force is the one in
 `plugin/.claude-plugin/plugin.json`.
 
+## App 0.3.1 (2026-12-06, plugin unchanged at 0.8.10)
+
+- One chip per conversation: a session that went on in a newer one of the same project and app (an app restart that
+  resumes a copy of the conversation, which no CVT renewal links) leaves the list as soon as the new one starts after
+  its last line. Two sessions of a project that run at the same time both stay.
+
 ## App update (2026-12-06, plugin unchanged at 0.8.10)
 
 - The context arc is full at the renewal threshold (before: at 1.5 × the threshold, with a white tick marking it).

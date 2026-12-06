@@ -41,7 +41,8 @@ not always on top; Minimize and Quit are in the settings view:
   threshold). The context is the newest of
   the session-start load, a running turn's `ctx` line (plugin 0.7.4, at most every 10 s) and the last turn. A renewal sends a wave. Only lines from the last minute or two
   animate; older ones settle in place. In MANUAL, CVT's proposal turns the gears to that level at the first Enter.
-- **Under the gears**: a chip for each session you are working in, three at most (the most recently active; no
+- **Under the gears**: a chip for each session you are working in (0.3.1: a session that went on in a newer one of the
+  same project and app, such as a resumed copy, leaves at once), three at most (the most recently active; no
   background session, no hook's `claude -p`): a number and the project (the level is on the gears). One chip sits in the middle, two side by side. A session quiet for 5 minutes loses its chip and the others
   move up. The window shows the session the last event came from; when several are active at once each stays at
   least 3 s. A click on a chip stays on that session, a second click follows the events again. (Chosen from three

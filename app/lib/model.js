@@ -166,15 +166,22 @@
      */
     function live(now = Date.now(), windowMs = 30 * 60 * 1000, keep = followed()) {
       const continued = new Set([...sessions.keys()].map(id => prev(id)).filter(Boolean));
-      return [...sessions.values()]
+      const projectOf = s => (s.repo || chain(s.id).map(x => sessions.get(x)?.repo).find(Boolean) || '').split('#')[0] || null;
+      const shown = [...sessions.values()]
         .filter(s => s.last > 0 && (now - s.last <= windowMs || s.id === keep) && !continued.has(s.id))
-        .filter(s => !background(s))
+        .filter(s => !background(s));
+      // App 0.3.1 (the author): a session that went on in a new one of the same project and client (a host's restart resuming
+      // a copy; no CVT renewal links them) leaves the list once the new one starts after its last line; sessions that
+      // run at the same time both stay
+      const replaced = s => s.id !== keep && shown.some(o => o !== s && o.first > s.last && projectOf(o) === projectOf(s)
+        && projectOf(s) !== null && clientOf(o.id) === clientOf(s.id));
+      return shown.filter(s => !replaced(s))
         .sort((a, b) => chain(a.id).map(x => sessions.get(x)?.first ?? Infinity)[0] - chain(b.id).map(x => sessions.get(x)?.first ?? Infinity)[0] || a.seen - b.seen)
         .map(s => {
           const lastTurn = s.turns[s.turns.length - 1] || null;
           const since = lastTurn ? t(lastTurn.ts) : 0;
           const waiting = !!s.teach && t(s.teach.ts) > since;
-          return { id: s.id, project: (s.repo || chain(s.id).map(x => sessions.get(x)?.repo).find(Boolean) || '').split('#')[0] || null,
+          return { id: s.id, project: projectOf(s),
             client: clientOf(s.id) ?? null, level: waiting ? (s.teach.chosen || s.teach.proposed) : lastTurn ? lastTurn.sent ?? null : null,
             context: contextOf(s).ctx, last: new Date(s.last).toISOString(), busy: waiting || (!!s.ctx && t(s.ctx.ts) > since) };
         });

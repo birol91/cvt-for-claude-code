@@ -171,6 +171,26 @@ assert.strictEqual(m2.latest(), 'z');
     assert.deepStrictEqual(fs.readdirSync(sdir), ['settings.json']);
     fs.rmSync(sdir, { recursive: true, force: true });
   }
+  // App 0.3.1 (2026-12-06, the author): a session that went on in a new one (a host's restart resuming a copy, not a CVT
+  // renewal, so no chain links them) leaves the list once the new one starts after its last line; two sessions of a
+  // project that run at the same time both stay
+  {
+    const r = createModel();
+    const at = m => `2026-12-06T12:${m}:00Z`, now = Date.parse(at('35'));
+    const lines = (id, from, to) => [
+      { ts: at(from), kind: 'load', session: id, repo: 'proj#x', client: 'sdk-py', interactive: false, surface: null },
+      { ts: at(from), kind: 'teach', event: 'proposed', session: id, repo: 'proj#x', proposed: 'high', chosen: 'high' },
+      { ts: at(to), kind: 'turn', session: id, repo: 'proj#x', sent: 'high', context_tokens: 100000 }];
+    r.ingest('old', lines('old', '00', '30'));
+    r.ingest('new', lines('new', '32', '34'));
+    assert.deepStrictEqual(r.live(now).map(x => x.id), ['new'], 'the old one went on in the new one: one chip');
+    r.ingest('par', lines('par', '10', '33'));  // started while "old" was still writing: a parallel session
+    assert.deepStrictEqual(r.live(now).map(x => x.id).sort(), ['new', 'par'], 'a session running at the same time stays');
+    const o = createModel();
+    o.ingest('a', lines('a', '00', '30'));
+    o.ingest('b', [...lines('b', '32', '34')].map(l => ({ ...l, repo: 'other#y' })));
+    assert.deepStrictEqual(o.live(now).map(x => x.id).sort(), ['a', 'b'], 'another project does not replace it');
+  }
   // 2026-12-06: a renewal in progress turns the gears: from the approval to the new session's pickup
   {
     const r = createModel();

@@ -1,7 +1,7 @@
 {
   "name": "cvt-monitor",
   "productName": "CVT for Claude",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "CVT for Claude: shows the CVT for Claude Code plugin's decisions live and sets its mode (local)",
   "main": "main.js",
   "private": true,
