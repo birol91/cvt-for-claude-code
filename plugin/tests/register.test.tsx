@@ -3123,6 +3123,25 @@ describe('0.6.0: teach mode, the hold and the confirmation', () => {
     expect(teachLines(w)).toHaveLength(1)
     expect(w.fills).toHaveLength(fills)
   })
+  test('0.8.10: a prompt with attachments is asked about too: never held (they would be lost); an answer sends it at the level picked, no answer leaves it at the session\'s own level', { options: { mode: 'on', teach: true } }, async ($, on) => {
+    const w = teachWorld(on)
+    w.cls.reply = reply('readonly_command', 'low')
+    await start($)
+    const img = { attachments: [{ type: 'image', mediaType: 'image/png', id: 'a1' }] }
+    const fills = w.fills.length
+    // answered: it goes at once, at the level picked, with its attachment (nothing dropped, the box untouched)
+    w.ask.answer = 'medium'
+    const t = await turn($, w, 'bu görseldeki parçanın boyutlarını bul', { effort: 'high', extra: img })
+    expect(w.ask.asked.length).toBe(1)
+    expect(w.ask.asked[0].options[0]).toBe("low (CVT's pick)")
+    expect(efforts(w, t)[0]).toBe('medium')
+    expect(w.fills.length).toBe(fills)
+    // not answered: no hold, no level the person did not confirm
+    w.ask.answer = null
+    expect((await enter($, 'şu ekteki tabloyu oku', img)).drop).toBeUndefined()
+    expect(w.ask.asked.length).toBe(2)
+    expect(w.fills.length).toBe(fills)
+  })
   test('a classifier past the soft deadline proposes the user level', { options: { mode: 'on', teach: true } }, async ($, on) => {
     const w = teachWorld(on)
     w.cls.reply = reply('readonly_command', 'low')

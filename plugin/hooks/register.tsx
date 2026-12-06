@@ -957,15 +957,18 @@ async function teachLog($: EngineInterface, event: 'proposed' | 'chosen', h: Hel
 
 /**
  * Teach mode at a prompt's Enter (0.6.0). The second Enter on the held text (whitespace normalised) is confirmed: `p`
- * carries the proposal to its turn. Otherwise a routable prompt of the person's (not an ack, not ultrathink, no
- * attachments: a held prompt would lose them) is held: its text goes back into the box, CVT proposes a level now (the
+ * carries the proposal to its turn. Otherwise a routable prompt of the person's (not an ack, not ultrathink; 0.8.10:
+ * one with attachments is asked about but never held, a held prompt would lose them) is held: its text goes back into the box, CVT proposes a level now (the
  * turn's own classifier input within the soft deadline, an error or a timeout giving the user's level, then decideTurn
  * as the turn's first request would decide), the level is painted dim after the text and logged. Where no box takes
  * the text back (an SDK host), nothing is held and nothing classified. 'hold': drop the submission.
  */
 async function teachSubmit($: EngineInterface, e: { text: string; attachments?: readonly unknown[] }, p: Pending, before: Held | null, signal: AbortSignal): Promise<'hold' | 'pass'> {
   const s = await settingsNow($)
-  if (!s.teach || s.mode === 'off' || p.skip !== null || p.flags.ultrathink || p.flags.ack || (e.attachments?.length ?? 0) > 0) return 'pass'
+  if (!s.teach || s.mode === 'off' || p.skip !== null || p.flags.ultrathink || p.flags.ack) return 'pass'
+  // 0.8.10 (the author): a prompt with attachments is asked about too (the dialog drops nothing); it is never held, since a
+  // held prompt would lose them: unanswered, it goes at the session's own level, as where no box can hold it
+  const attached = (e.attachments?.length ?? 0) > 0
   if (before && sameText(before.text, e.text)) {
     p.teach = { proposed: before.proposed, chosen: before.chosen, cls: before.cls, tc: before.tc, msgType: before.msgType }
     return 'pass'
@@ -983,7 +986,7 @@ async function teachSubmit($: EngineInterface, e: { text: string; attachments?: 
   // doubled the text and the second Enter never matched). An empty append changes nothing and only asks whether a box
   // is there to take it. None in a host that draws its own interface (an SDK host app) or in a `-p`
   // run: nothing can be held there, but the question is still asked (0.8.2: the engine hands it to the host).
-  const filled = await $.prompt.fill({ text: '', mode: 'append' })
+  const filled = attached ? { isFilled: false } : await $.prompt.fill({ text: '', mode: 'append' })
   const composer = filled.isFilled
   let cls: ClsResult | undefined
   if (input) {

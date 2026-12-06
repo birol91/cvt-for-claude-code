@@ -228,6 +228,9 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
   a held message you never send is forgotten at the next submit.
 - **Where no prompt box can take the text back** (an SDK host app, `claude -p`), nothing is held and the
   message runs as usual.
+- **A message with attachments** (an image, a file) is asked about too (0.8.10; before, it was not asked at all). It
+  is never held, since a held message would lose its attachments: answered, it goes at the level you picked;
+  unanswered, at the session's own level.
 - **Two safety floors hold over your pick** (0.6.3): after a failed turn and for irreversible work the message goes at
   least at `high` (rule `teach-floor`); your pick is still what CVT learns from.
 - **Learning.** Each confirmed message is kept in `teach.jsonl` (type, proposed and chosen level, the turn, the

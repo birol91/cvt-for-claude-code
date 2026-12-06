@@ -248,7 +248,8 @@
     function setCtx(tokens) {
       ctx = Math.max(0, tokens || 0);
       const frac = Math.min(ctx / (threshold * 1.5), 1);
-      const hot = ctx >= threshold, warm = ctx >= threshold * .6;
+      // opts.plainArc (2026-12-06): the arc keeps its cyan however full the context is (a host that wants no alarm colour)
+      const hot = !opts.plainArc && ctx >= threshold, warm = !opts.plainArc && ctx >= threshold * .6;
       const on = hot ? C.red : warm ? C.amber : C.cyan;
       const end = -Math.PI / 2 + Math.max(frac, .002) * 2 * Math.PI * .9999;
       arc.setAttribute('d', `M 0 -232 A 232 232 0 ${frac > .5 ? 1 : 0} 1 ${P(232, end)}`);

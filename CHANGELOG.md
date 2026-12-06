@@ -3,6 +3,14 @@
 What changed in each published version of the plugin. The version in force is the one in
 `plugin/.claude-plugin/plugin.json`.
 
+## 0.8.10 (2026-12-06)
+
+- MANUAL asks about a message with attachments (an image, a file) too; before, it was not asked at all. Such a
+  message is never held, since a held message would lose its attachments: answered, it goes at the level you picked;
+  unanswered, at the session's own level.
+- App: `gears.js` takes `plainArc: true` for a context arc that keeps its colour however full the context is (the
+  app itself keeps its colours).
+
 ## 0.8.9 (2026-12-06)
 
 - The save turn ("save to your own notes first", `renewalSave`) no longer waits for the handoff note: approved while
