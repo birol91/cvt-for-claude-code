@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CVT for Claude, the app's controls for another host (Claude Holo): the same reads and writes the window makes, so a
+// CVT for Claude, the app's controls for another host app: the same reads and writes the window makes, so a
 // host shows and changes CVT without its own copy of the rules. One JSON object out on stdout.
 //
 // usage: node cli.js <command> ['<json args>']

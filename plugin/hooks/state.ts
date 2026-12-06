@@ -87,7 +87,7 @@ const layerKey = (projects: Record<string, unknown>): string | null =>
 
 /**
  * 0.8.3: CVT is installed for particular project folders and this session runs in none of them (a host added such a
- * project as an extra working folder, and Claude Code loaded the plugin here too: seen live in Claude Holo, 2026-12-05).
+ * project as an extra working folder, and Claude Code loaded the plugin here too: seen live in an SDK host app, 2026-12-05).
  * CVT then stays off in this session, in memory only: nothing is written, and it holds over what the file says.
  */
 let foreign = false

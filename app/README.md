@@ -29,9 +29,9 @@ not always on top; Minimize and Quit are in the settings view:
 - **Top**: `MANUAL` on the left and `AUTO` on the right, the gear selector. The mode in force is lit; neither is lit
   while CVT is off.
 - **The gears** (`ui/gears.js`, always built with `mini: true` and the full tone, the first look (2026-12-05;
-  Holo keeps the soft tone, option D of `docs/app-tone-designs.html`): they turn in place while a message is asked or a turn runs, with a soft comet of light
+  a host app may keep the soft tone, option D of `docs/app-tone-designs.html`): they turn in place while a message is asked or a turn runs, with a soft comet of light
   sweeping round the context track every 3.5 s (option B of `docs/app-working-designs.html`), slowly without the sweep and without
-  fading when idle (Holo fades to ~40 %), still with CVT off; geometry from `docs/cvt-visual-v3.html`, look "Arka
+  fading when idle (a host app may fade it to ~40 %), still with CVT off; geometry from `docs/cvt-visual-v3.html`, look "Arka
   ışık": one cyan palette on near-black, dark gear silhouettes lit from behind, a solid glowing context arc on a dark
   track): Haiku 5.5 in the centre, the four effort levels around it, the fixed model as the ring. On each new turn the
   carrier turns the level that was sent under the pointer (in MANUAL as soon as the level is asked; no extra turn when
@@ -49,7 +49,7 @@ not always on top; Minimize and Quit are in the settings view:
 - **Settings** (opens over the gears): CVT `ON` / `OFF`, the context (the renewal threshold: 250k, 500k, 750k
   or 1M; the plugin's default is 250k), the data source (with "＋" to add a state folder), Setup with the list of
   projects CVT is on in, Minimize and Quit, and an About line (the app's version and the plugin version it carries). The gears follow the session a person worked in most recently: a background session (the
-  load line's `client` starts with `sdk`: Claude Holo, a hook's `claude -p`; plugin 0.7.4) is never followed.
+  load line's `client` starts with `sdk`: an SDK host app, a hook's `claude -p`; plugin 0.7.4) is never followed.
 - The page's CSP blocks inline style attributes: colours are classes, SVG styles go through the CSSOM.
 
 The interface is in English (2026-12-01, the author's request).
@@ -62,7 +62,7 @@ Enter sends, plugin 0.7.7; the plugin's default) and **AUTO** (one Enter: CVT pi
 context selector writes `renewalThreshold` the same way. **Renewal** sets what happens past the threshold: Off
 (`renewal: off`), Ask (`suggest`: CVT asks, you approve; the default) or Auto (`renewal: on` and the standing
 permission `renewalStanding: true`: at a task boundary after 3 quiet minutes CVT renews by itself and leaves a quiet
-note; not in SDK hosts such as Claude Holo, where renewal stays off). One key of the active source's `settings.json` at a time (`lib/settings.js`), in the
+note; not in SDK host apps, where renewal stays off). One key of the active source's `settings.json` at a time (`lib/settings.js`), in the
 plugin's own format, recorded as `/cvt (CVT Monitor)` so the plugin believes it like the person's own `/cvt` command;
 every other key is kept and the file is replaced whole (temporary file + rename). The plugin reads it at the next
 prompt. Not in the demo.
@@ -80,7 +80,7 @@ session reads them when it starts.
 ## For other hosts (`cli.js`)
 
 `node cli.js <command> '<json>'` makes the same reads and writes as the window, one JSON object out: `state`, `set`,
-`renewal`, `project-mode`, `messages`, `setup`, `remove`. Claude Holo's CVT look uses it, so Holo keeps no copy of
+`renewal`, `project-mode`, `messages`, `setup`, `remove`. A host app can use it, so it keeps no copy of
 the rules.
 
 ## Setup (`lib/projects.js`)
@@ -100,7 +100,7 @@ in the project has to be reopened either way.
 - Each project row has its own **ON / OFF** switch (plugin 0.8.0): ON follows the mode at the top (MANUAL / AUTO and
   the general ON / OFF); OFF turns CVT off in that project only (the `projects` layer of `settings.json`, keyed by the
   project folder; `lib/settings.js` `writeProjectMode`). It applies at that project's next message. The threshold is one setting for every project.
-- A host that opens its session in that project folder and loads local settings (Claude Holo does) loads the plugin
+- A host that opens its session in that project folder and loads local settings (an SDK host app may) loads the plugin
   too; MANUAL does not work there.
 
 ## Data it reads

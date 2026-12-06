@@ -17,11 +17,19 @@ Not affiliated with Anthropic. A personal project, shared as it is.
 - **AUTO when you ask for it.** One Enter; CVT sends its level by itself. Only you can turn this on.
 - **Cautious downward, free upward.** Unsure, failed or timed out: your own level. After a failed turn or for
   irreversible work: at least `high`. Never `max` by itself, never `xhigh` by itself.
-- **Context renewal.** Past a threshold (200k by default) and at a task boundary, CVT offers to move to a fresh
-  session with a handoff note. It switches only when you approve. In our runs most of the saving came from this.
+- **Context renewal.** Past a threshold (250k by default) and at a task boundary, CVT offers to move to a fresh
+  session with a handoff note. It switches only when you approve (`/cvt renew`, or `/cvt renew high` to also pick the
+  level of the optional save turn). In our runs most of the saving came from this.
 - **Keeps the cache warm** while you are away (a tiny request before the one-hour cache expires).
 - **Everything is logged locally** (`~/.claude/cvt/`): each turn's level, why, tokens and time. `/cvt report` shows it.
   Nothing goes to a third party; the classifier runs on your own session's client.
+
+## Where it runs
+
+- **Claude Code in the terminal and in VS Code**: developed and tested there.
+- **The Claude desktop app**: not tested. It runs Claude Code too, so CVT may work there, but we have not tried it.
+
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 

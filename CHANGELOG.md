@@ -1,0 +1,30 @@
+# Changelog
+
+What changed in each published version of the plugin. The version in force is the one in
+`plugin/.claude-plugin/plugin.json`.
+
+## 0.8.7 (2026-12-06)
+
+- `/cvt renew <low|medium|high|xhigh>` approves a renewal and names the level of the save turn (the optional
+  "save to your own notes first" message, `renewalSave`).
+- Without a level, MANUAL asks for it when you approve (`high` if the question is dismissed or cannot be shown).
+  AUTO and an unattended renewal use `high`; before, the save turn always went at `medium`.
+- In AUTO the first message after a renewal (the handoff note, the optional `renewalLoad` request and your message)
+  goes at least at `high`. In MANUAL it is asked about like any other message.
+- The log now records the level really sent for these two turns.
+
+## 0.8.6 (2026-12-06)
+
+- Fix: a background agent that finishes now comes back as a `[Subagent hand-back]` message, not as a task
+  notification. CVT did not count it, kept the background job open and so never offered a renewal again in that
+  session (seen with a context of 378k and no offer). The hand-back now closes the job, in every surface.
+
+## 0.8.5 (2026-12-05)
+
+- The default renewal threshold is 250k (was 200k). The app's context choices are 250k, 500k, 750k and 1M.
+- App: the gears are drawn in the full tone and do not fade when idle; they stop turning as soon as a turn ends.
+
+## 0.8.4 (2026-12-05)
+
+- First public version: the plugin (OFF / MANUAL / AUTO, the Haiku classifier and its safety rules, per-project
+  mode, renewal through a handoff note, keep-warm, local logs and reports) and the CVT for Claude app.

@@ -42,7 +42,7 @@ import { asPeriod, computeReport, explain, inPeriod, normalize, periodStart, ren
 import type { Period, Row } from './report'
 import {
   activity as renewActivity, approve as renewApprove, carriedTail, carryNow, devir, handoffInfo, karar, lastAnswerAsked, lastAnswerListed,
-  openJobs, onPrompt as renewPrompt, renewalOf, savingNow, sessionEnd as renewSessionEnd, sessionStart as renewSessionStart, setTail,
+  openJobs, onPrompt as renewPrompt, pickupNow, renewalOf, saveEffort, savingNow, sessionEnd as renewSessionEnd, sessionStart as renewSessionStart, setTail,
   statusLines as renewalStatus, takeFramePrefix, toolCall as renewToolCall, turnEnd as renewTurnEnd, turnStart as renewTurnStart, workRunning,
 } from './renew'
 import { FRAME_USER_SEP, SAVE_EFFORT, stripFrame } from './renewal'
@@ -618,7 +618,7 @@ async function runCommand($: EngineInterface, args: string, origin: string): Pro
     case 'explain': return explainNow($, cmd.count)
     case 'label': return byUser ? labelLast($, cmd.level) : 'CVT refused: only your own /cvt label sets a label.'
     case 'export': return exportNow($, cmd.format, cmd.period)
-    case 'devir': return devir($, cmd.action, byUser, `/cvt devir (${origin})`)
+    case 'devir': return devir($, cmd.action, byUser, `/cvt devir (${origin})`, cmd.level)
     case 'karar': return karar($, cmd.text, byUser)
     case 'renewal': return applyChange($, { renewal: cmd.mode }, `/cvt (${origin})`, byUser)
     case 'lessons': return lessonsNow($)
@@ -981,7 +981,7 @@ async function teachSubmit($: EngineInterface, e: { text: string; attachments?: 
   if (decideTurn(args).would === null) return 'pass'
   // The engine puts a dropped draft back into the box itself (seen live, 2026-12-01: a fill of ours on top of it
   // doubled the text and the second Enter never matched). An empty append changes nothing and only asks whether a box
-  // is there to take it. None in a host that draws its own interface (an SDK host such as Claude Holo) or in a `-p`
+  // is there to take it. None in a host that draws its own interface (an SDK host app) or in a `-p`
   // run: nothing can be held there, but the question is still asked (0.8.2: the engine hands it to the host).
   const filled = await $.prompt.fill({ text: '', mode: 'append' })
   const composer = filled.isFilled
@@ -1678,8 +1678,17 @@ export const register: Register = (on, options) => {
     let out = e
     if (e.index === 0) {
       out = await safely($, 'turn.step', () => (e.agentId === undefined ? firstMainRequest($, e) : firstSubagentRequest($, e)), e)
-      // 0.6.8: the renewal's save turn (the old session writing its own notes) runs at SAVE_EFFORT in on
-      if (e.agentId === undefined && savingNow() && (await settingsNow($)).mode === 'on') out = { ...out, effort: SAVE_EFFORT }
+      // The renewal's save turn (the old session writing its own notes) runs at its own level in on (0.8.7: the one
+      // named on approval, else SAVE_EFFORT); in AUTO the new session's first message goes at least at SAVE_EFFORT
+      if (e.agentId === undefined && (savingNow() || pickupNow())) {
+        const s = await settingsNow($)
+        const cur = asLevel(out.effort ?? '')
+        if (s.mode === 'on' && savingNow()) out = { ...out, effort: saveEffort() }
+        else if (s.mode === 'on' && !s.teach) out = { ...out, effort: cur ? higher(cur, SAVE_EFFORT) : SAVE_EFFORT }
+        // the turn line says the level really sent
+        const sent = asLevel(out.effort ?? '')
+        if (sent && out.effort !== e.effort) await update($, turnsAtom, t => (t.current?.turnId === e.turnId ? { ...t, current: { ...t.current, sent } } : t))
+      }
     } else if (e.agentId === undefined) {
       await safely($, 'step count', async () => {
         await update($, turnsAtom, t => (t.current?.turnId === e.turnId ? { ...t, current: { ...t.current, steps: t.current.steps + 1 } } : t))

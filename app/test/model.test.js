@@ -58,7 +58,7 @@ assert.strictEqual(m2.latest(), 'z');
   m3.ingest('code', [load('code', '2026-12-05T12:01:00Z', 'claude-vscode', 46000)]);
   assert.strictEqual(m3.followed(), 'code');
   assert.strictEqual(m3.view('code').session.context, 46000, 'the session-start load until a turn ends');
-  m3.ingest('holo', [load('holo', '2026-12-05T12:02:00Z', 'sdk-py', 30000), { ts: '2026-12-05T12:02:30Z', kind: 'turn', session: 'holo', would: 'medium', context_tokens: 50000 }]);
+  m3.ingest('sdk-app', [load('sdk-app', '2026-12-05T12:02:00Z', 'sdk-py', 30000), { ts: '2026-12-05T12:02:30Z', kind: 'turn', session: 'sdk-app', would: 'medium', context_tokens: 50000 }]);
   m3.ingest('hook', [load('hook', '2026-12-05T12:03:00Z', 'sdk-cli', 14000), { ts: '2026-12-05T12:03:20Z', kind: 'turn', session: 'hook', would: 'high', context_tokens: 116000 }]);
   m3.ingest('old', [{ ts: '2026-12-05T12:04:00Z', kind: 'turn', session: 'old', would: 'high', context_tokens: 71000 }]);
   assert.strictEqual(m3.latest(), 'old');
@@ -87,7 +87,7 @@ assert.strictEqual(m2.latest(), 'z');
     { ts: '2026-12-05T12:08:55Z', kind: 'teach', event: 'proposed', session: 'panel', proposed: 'high', chosen: 'high' }]);
   assert.ok(m3.live(NOW3).some(r => r.id === 'panel'), 'a session that asked the person for a level is theirs');
   const only = createModel();
-  only.ingest('holo', [load('holo', '2026-12-05T12:02:00Z', 'sdk-py', 30000)]);
+  only.ingest('sdk-app', [load('sdk-app', '2026-12-05T12:02:00Z', 'sdk-py', 30000)]);
   assert.strictEqual(only.followed(), null, 'nothing to follow when only background sessions exist');
 }
 

@@ -47,7 +47,7 @@ export type Settings = {
   keepWarm5m: boolean
   /** The least context worth a keep-warm ping, tokens. */
   keepWarmMinContext: number
-  /** Renewal in an SDK session (Holo, `-p`): off unless this is true; such a host renews through its own layer. */
+  /** Renewal in an SDK session (an SDK app, `-p`): off unless this is true; such a host renews through its own layer. */
   renewalSdk: boolean
   /** What a renewed session starts at before its note, tokens (measured 60–114k in Phase 3b): the offer's estimate. */
   renewalStartEstimate: number

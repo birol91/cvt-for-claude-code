@@ -116,7 +116,7 @@
     const latest = () => list()[0]?.id ?? null;
     /**
      * The session the window follows: the most recently written one that a person works in. A background session
-     * (client `sdk-…`: Claude Holo, a hook's `claude -p`) is never followed; a session whose client is known comes
+     * (client `sdk-…`: an SDK host app, a hook's `claude -p`) is never followed; a session whose client is known comes
      * before one logged by an older plugin, which says nothing about its client. A renewed session with no load line
      * of its own has the client of the session it continues.
      */

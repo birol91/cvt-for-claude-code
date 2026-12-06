@@ -6,17 +6,17 @@
 // switches: $.command.run('clear'), then $.prompt.submit with the note framed as data. A message or any other turn
 // while the note is prepared, offered or approved cancels (it runs in the old session); one typed during the switch is
 // held and delivered after the new session's handoff turn. No new renewal until the person's first message there
-// (pickup_hold). SDK sessions (Holo, `-p`) do not renew unless `renewalSdk` is on: such a host renews itself.
+// (pickup_hold). SDK sessions (an SDK app, `-p`) do not renew unless `renewalSdk` is on: such a host renews itself.
 // Only `on` acts: in `off` there is no fork, toast, band button, clear or submit, and a typed "devir" is an ordinary message.
 //
 // State is module memory: the process outlives a /clear (a session.start that follows one mid-switch continues the
-// switch). What the new session needs after a process restart (a host such as Holo, Phase 9) is in `carry.json` in
+// switch). What the new session needs after a process restart (an SDK host app) is in `carry.json` in
 // the state folder. Every entry point is fail-open: an error is reported once and the session goes on as if CVT were
 // not there. The tick never waits on a fork: preparing and pinging run detached, each under a timeout.
 import type { EngineInterface } from 'claude-code'
 
 import type { Decision, Level, LogLine, RenewalMode, Settings, TurnUsage } from '../types'
-import { isUserOrigin } from './policy'
+import { ROUTABLE, isUserOrigin } from './policy'
 import { periodStart } from './report'
 import * as R from './renewal'
 import { persist, report, safely, setView, settingsNow, syncOverrides, withTimeout } from './state'
@@ -46,6 +46,8 @@ const fresh = () => ({
   gen: 0,
   /** This renewal runs on the standing permission (no question). */
   auto: false,
+  /** 0.8.7: the save turn's level, named on approval (`/cvt renew <level>` or MANUAL's answer); null: R.SAVE_EFFORT. */
+  saveLevel: null as Level | null,
   /** 0.6.6: the offer is past the daily or the chain cap ('daily-cap' | 'task-cap'): it asks, and says so. */
   overCap: null as string | null,
   /** 0.6.8: the frame waiting for the person's first message in the new session (sent before it, one turn). */
@@ -98,10 +100,10 @@ let ticking = false
 /** Note forks in flight (a stale one may still run), and whether a ping runs: both detached from the tick. */
 let preparing = 0
 let pinging = false
-/** An SDK session (Holo, `-p`): renewal is off there unless `renewalSdk` (the host renews itself). */
+/** An SDK session (an SDK app, `-p`): renewal is off there unless `renewalSdk` (the host renews itself). */
 let sdk = false
 /**
- * 0.8.4: the host says it follows a renewal itself ($CVT_HOST_RENEWAL=1, set by Claude Holo 1.3.51): CVT renews its
+ * 0.8.4: the host says it follows a renewal itself ($CVT_HOST_RENEWAL=1, set by an SDK host app): CVT renews its
  * SDK sessions as in a terminal. The offer reaches the host as the toast it is (an SDK host gets it as a `ui_toast`
  * system message); the host shows it and answers with /cvt renew, /cvt renew no or /cvt renew always. (A question
  * CVT asks itself outside a turn does not reach an SDK host: seen live, 2026-12-05.)
@@ -265,7 +267,7 @@ export async function onPrompt($: EngineInterface, e: { text?: string; turnId?: 
   if (kind === 'sdk') sdk = true
   if (kind === 'task-notification') bg.open = Math.max(0, bg.open - 1)
   // 0.8.6: a background agent comes back as a meta prompt `<agent-message from="…">[Subagent hand-back] …`, not as a
-  // task notification; uncounted, its job stayed open and no renewal was offered again (Holo, 2026-12-05)
+  // task notification; uncounted, its job stayed open and no renewal was offered again (an SDK host app, 2026-12-05)
   else if (HAND_BACK.test(e.text ?? '')) bg.open = Math.max(0, bg.open - 1)
   if (kind === 'scheduled-trigger') bg.unknown = true
   if (!isUserOrigin(e.origin) || e.isMeta) return {}
@@ -335,8 +337,25 @@ export function takeFramePrefix(): string | null {
   return f
 }
 
-/** 0.6.8: the old session is saving itself now (its turn runs at R.SAVE_EFFORT). */
+/** 0.6.8: the old session is saving itself now. */
 export const savingNow = (): boolean => rs.machine.phase === 'saving'
+/** 0.8.7: the save turn's level: the one named on approval, else R.SAVE_EFFORT. */
+export const saveEffort = (): Level => rs.saveLevel ?? R.SAVE_EFFORT
+/** 0.8.7: the turn now running carries the handoff note (the new session's first message). */
+export const pickupNow = (): boolean => rs.pickupTurn
+
+/**
+ * 0.8.7 (the author): MANUAL asks the save turn's level when a renewal is approved without one. Not in an SDK session (its
+ * host shows no question from outside a turn; it names the level itself, `/cvt renew <level>`). No answer: null.
+ */
+async function askSaveLevel($: EngineInterface): Promise<Level | null> {
+  if (sdk) return null
+  const options = ['high', ...ROUTABLE.filter(l => l !== 'high')]
+  const asked = $.ui.ask('CVT: which effort level for the save turn (Before renewing)?', { options, header: 'CVT' }).then(a => a, () => null)
+  const answer = await withTimeout($, asked, R.SAVE_ASK_MS, null)
+  const a = typeof answer === 'string' ? answer.trim().toLowerCase() : ''
+  return ROUTABLE.find(l => a === l || a.startsWith(`${l} `)) ?? null
+}
 
 export async function turnStart($: EngineInterface, text: string): Promise<'handoff' | 'held' | null> {
   turnRunning = true
@@ -502,7 +521,7 @@ async function busy($: EngineInterface): Promise<string | null> {
 }
 
 /** /cvt devir, a typed "devir" over an offer, the band's button: approve the prepared note, or prepare it and switch. */
-export async function approve($: EngineInterface, by: string): Promise<string> {
+export async function approve($: EngineInterface, by: string, level?: Level): Promise<string> {
   const s = await settingsNow($)
   if (s.mode === 'off' || s.renewal === 'off') return 'CVT: renewal is off (renewal: off, or CVT off). To turn it on: /cvt renewal suggest'
   if (renewalMode(s) === 'off') return 'CVT: this is an SDK session (a host app or -p); the host renews by itself (cvt_handoff, carry.json). For CVT to do it, turn the renewalSdk setting on.'
@@ -513,6 +532,8 @@ export async function approve($: EngineInterface, by: string): Promise<string> {
   if (rs.context === 0) return 'CVT: nothing to renew (no turn has ended in this session yet).'
   const why = await busy($)
   if (why) return why
+  // 0.8.7: the save turn's level: named, else asked in MANUAL (high when unanswered), else high
+  rs.saveLevel = level ?? (s.renewalSave && s.teach ? await askSaveLevel($) : null)
   const now = await $.clock.now()
   const action = step('approve', now)
   await log($, { kind: 'renewal', event: 'accept', renewal_id: rs.renewalId, why: by, context_before: rs.context, note_tokens: rs.note?.tokens ?? null })
@@ -531,10 +552,10 @@ export async function approve($: EngineInterface, by: string): Promise<string> {
 }
 
 /** /cvt devir hep | off | hayır | durum. */
-export async function devir($: EngineInterface, action: 'approve' | 'standing' | 'revoke' | 'decline' | 'status', byUser: boolean, by: string): Promise<string> {
+export async function devir($: EngineInterface, action: 'approve' | 'standing' | 'revoke' | 'decline' | 'status', byUser: boolean, by: string, level?: Level): Promise<string> {
   if (action === 'status') return statusLines(await settingsNow($))
   if (!byUser) return 'CVT refused: only your own /cvt renew approves or changes a renewal.'
-  if (action === 'approve') return approve($, by)
+  if (action === 'approve') return approve($, by, level)
   if (action === 'standing') {
     await persist($, { renewalStanding: true, renewalStandingAsked: true }, by)
     await log($, { kind: 'renewal', event: 'standing', why: 'granted' })
@@ -895,7 +916,7 @@ async function ping($: EngineInterface, now: number) {
   })
 }
 
-// ---- what the person and Holo read ----
+// ---- what the person and a host app read ----
 
 export function statusLines(s: Settings): string {
   const m = rs.machine

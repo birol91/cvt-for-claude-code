@@ -278,13 +278,13 @@
     }
     jumpTo('high'); setActive('high'); setThreshold(200000);
     /**
-     * Motion between moves (2026-12-05): 'working' turns the gears in place like Holo's ring while a message is asked or
+     * Motion between moves (2026-12-05): 'working' turns the gears in place like a spinner while a message is asked or
      * runs, 'idle' turns them slowly and fades the drawing, 'still' stops them. A big context makes them heavier.
      */
     const RATE = { working: 0.9, idle: 0.07, still: 0 };
     let motion = 'still', lastFrame = 0;
     svg.style.transition = 'opacity .8s ease';
-    const idleOpacity = String(opts.idleOpacity ?? 0.42);  // the app does not fade (1, 2026-12-05); Holo keeps 0.42
+    const idleOpacity = String(opts.idleOpacity ?? 0.42);  // the app does not fade (1, 2026-12-05); a host app may keep 0.42
     function setMotion(m) {
       const next = RATE[m] === undefined ? 'still' : m;
       svg.style.opacity = next === 'idle' ? idleOpacity : '1';

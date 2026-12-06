@@ -14,8 +14,14 @@ import { testTr, wordRe } from './signals'
 export const IDLE_MS = 5_000
 /** 0.6.8: an unattended renewal (standing permission) waits longer: the person is away, not reading the answer. */
 export const AUTO_IDLE_MS = 180_000
-/** 0.6.8: the save turn (renewalSave) runs at this effort: a summary of what is in context, no deep reasoning. */
-export const SAVE_EFFORT = 'medium' as const
+/**
+ * The save turn's (renewalSave) effort when no level was picked for it: AUTO, an unattended renewal, a MANUAL question
+ * that could not be shown or was dismissed (0.8.7, the author: high; 0.6.8–0.8.6: medium). `/cvt renew <level>` or MANUAL's
+ * answer names another. AUTO's first message after the switch also goes at least at this level.
+ */
+export const SAVE_EFFORT = 'high' as const
+/** 0.8.7: how long MANUAL's question for the save turn's level waits before high is used. */
+export const SAVE_ASK_MS = 120_000
 /** After a renewal the next offer waits for the new session's start + this much. */
 export const HYSTERESIS = 120_000
 /** A declined (or ignored) offer is not repeated before the context grows this much. */

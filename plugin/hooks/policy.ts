@@ -12,7 +12,7 @@ export const MODES: readonly Mode[] = ['off', 'on']
 /** The mode's name for the person: off, manual (on with teach: they confirm each level) or auto (on without it). */
 export const modeName = (s: { mode: Mode; teach: boolean }): 'off' | 'manual' | 'auto' => (s.mode === 'off' ? 'off' : s.teach ? 'manual' : 'auto')
 export const RENEWAL_MODES: readonly RenewalMode[] = ['off', 'suggest', 'on']
-/** Prompt origins that are the person's own words (the terminal, Remote Control, an SDK host such as Holo). */
+/** Prompt origins that are the person's own words (the terminal, Remote Control, an SDK host app). */
 export const USER_ORIGINS: readonly string[] = ['composer', 'bridge', 'sdk']
 
 export function asLevel(v: unknown): Level | undefined {
@@ -818,7 +818,7 @@ export type Command =
   | { kind: 'explain'; count: number }
   | { kind: 'label'; level: Level }
   | { kind: 'export'; format: 'csv' | 'json'; period: Period }
-  | { kind: 'devir'; action: 'approve' | 'standing' | 'revoke' | 'decline' | 'status' }
+  | { kind: 'devir'; action: 'approve' | 'standing' | 'revoke' | 'decline' | 'status'; level?: Level }
   | { kind: 'karar'; text: string }
   | { kind: 'renewal'; mode: RenewalMode }
   | { kind: 'lessons' }
@@ -826,7 +826,7 @@ export type Command =
   | { kind: 'teach'; on: boolean }
   | { kind: 'help'; error?: string }
 
-export const USAGE = 'Usage: /cvt [status | manual | auto | on | off | pin <low|medium|high|xhigh> | unpin | report [today|week|month|project|session] | explain [1-20] | label <low|medium|high|xhigh> | export <csv|json> [today|week|month|project|session] | renew [always|off|no|status] | decision [text] | renewal <off|suggest|on> | lessons | forget <lesson id> | teach <on|off>]'
+export const USAGE = 'Usage: /cvt [status | manual | auto | on | off | pin <low|medium|high|xhigh> | unpin | report [today|week|month|project|session] | explain [1-20] | label <low|medium|high|xhigh> | export <csv|json> [today|week|month|project|session] | renew [low|medium|high|xhigh|always|off|no|status] | decision [text] | renewal <off|suggest|on> | lessons | forget <lesson id> | teach <on|off>]'
 
 const DEVIR: Record<string, 'approve' | 'standing' | 'revoke' | 'decline' | 'status'> = {
   '': 'approve', hep: 'standing', always: 'standing', off: 'revoke', kapat: 'revoke', hayır: 'decline', hayir: 'decline', no: 'decline',
@@ -842,8 +842,10 @@ export function parseCommand(args: string): Command {
   if (k) return { kind: 'karar', text: (k[2] ?? '').trim() }
   const [word = '', arg, ...rest] = args.trim().toLowerCase().split(/\s+/)
   if (word === 'devir' || word === 'renew') {
+    // 0.8.7: `renew <level>` approves and names the save turn's level (renewalSave)
+    if (!rest.length && (ROUTABLE as readonly string[]).includes(arg ?? '')) return { kind: 'devir', action: 'approve', level: arg as Level }
     const action = rest.length ? undefined : DEVIR[arg ?? '']
-    return action ? { kind: 'devir', action } : { kind: 'help', error: 'renew takes nothing, always, off, no or status' }
+    return action ? { kind: 'devir', action } : { kind: 'help', error: 'renew takes nothing, a level (low, medium, high or xhigh), always, off, no or status' }
   }
   if (word === 'renewal' || word === 'yenileme') {
     const mode = (RENEWAL_MODES as readonly string[]).includes(arg ?? '') && !rest.length ? (arg as RenewalMode) : undefined

@@ -1,6 +1,6 @@
 {
   "name": "cvt",
-  "version": "0.8.6",
+  "version": "0.8.7",
   "description": "CVT for Claude Code: picks the reasoning effort (low, medium, high, xhigh) once per user message and holds it for the turn; the model never changes. A small classifier (Haiku) reads each message with the previous turn, and safety rules decide: never below your level when unsure, at least high after a failure or for irreversible work, at most one level down in ongoing work, and personal lessons from your explicit feedback after a lowered turn raise floors (frozen by default until the evaluation). You can also control it by writing to Claude (a bolder change must quote your own message, which names CVT), and tell it to use a lower level for a kind of message; in on mode it can learn that by itself after 20 clean turns, and the first correction undoes it. By default (manual: mode on with teach) it shows the level it proposes at your first Enter and sends at the level you confirm or pick; your picks become rules. With teach off (auto) it sends its level by itself. Logs every turn and reports levels, cost and signals. Offers to renew a large session through a handoff note and keeps the prompt cache warm during breaks. Manual by default. Not affiliated with Anthropic.",
   "types": "./types/index.d.ts",
   "license": "MIT",
@@ -111,7 +111,7 @@
     "renewalSdk": {
       "type": "boolean",
       "title": "Renew SDK sessions too",
-      "description": "In an SDK session (Claude Holo, claude -p) renewal is off: the host renews through its own layer (cvt_handoff, carry.json). Turn this on to let CVT renew there itself. Keep-warm is not affected.",
+      "description": "In an SDK session (an SDK host app, claude -p) renewal is off: the host renews through its own layer (cvt_handoff, carry.json). Turn this on to let CVT renew there itself. Keep-warm is not affected.",
       "default": false
     },
     "renewalStartEstimate": {

@@ -226,7 +226,7 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
 - **Second Enter** on the same text (whitespace aside) sends it at the chosen level (your explicit
   pick for this turn, like `/effort`); the classifier is not asked again. Edit the text and Enter gives a new proposal;
   a held message you never send is forgotten at the next submit.
-- **Where no prompt box can take the text back** (an SDK host such as Claude Holo, `claude -p`), nothing is held and the
+- **Where no prompt box can take the text back** (an SDK host app, `claude -p`), nothing is held and the
   message runs as usual.
 - **Two safety floors hold over your pick** (0.6.3): after a failed turn and for irreversible work the message goes at
   least at `high` (rule `teach-floor`); your pick is still what CVT learns from.
@@ -304,7 +304,7 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
   most 15 times a day and 6 times in a row on one task (a chain of renewals); past either cap it still offers, and
   the offer says so ("Bugünkü yenileme sınırına geldin (15); yine de yenileyeyim mi?"), as a question even with the
   standing permission (0.6.6; before: 4 a day, 3 in a chain, 2 questions, and nothing past them).
-- **Approval** is explicit only: `/cvt devir`, or, while an offer is open, a message that is just `devir` or the band's
+- **Approval** is explicit only: `/cvt devir` (`/cvt renew`; `/cvt renew <low|medium|high|xhigh>` also names the save turn's level, 0.8.7), or, while an offer is open, a message that is just `devir` or the band's
   button. With no offer, "devir" is an ordinary message. "evet", "tamam" and the like never approve; any other
   message, and any other turn (a task notification, a cron), makes the note stale and counts as "not now". CVT refuses
   to switch while a subagent runs, a background job is open, or after a Monitor, cron or wakeup it cannot follow, and
@@ -312,7 +312,11 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
 - **Saving to your own notes first** (0.6.4, optional): with `renewalSave` set (for example "save our progress to my
   notes"), after you approve CVT sends that prompt in the old session and waits for its turn to end, so the session
   writes itself to your own memory with its full context; a message you type meanwhile is held for the new session.
-  That save turn runs at `medium` effort (a summary of what is in context; 0.6.8), and it has 5 minutes: if it does
+  That save turn's level (0.8.7): the one you named (`/cvt renew high`); else in MANUAL CVT asks you for it when you
+  approve (high when the question cannot be shown or is dismissed; an SDK host names it itself); in AUTO and in an
+  unattended renewal it is `high` (0.6.8–0.8.6: always `medium`). In AUTO the new session's first message (the note,
+  the `renewalLoad` request and your message) also goes at least at `high`; in MANUAL it is asked about like any
+  message. The save turn has 5 minutes: if it does
   not end (a permission question nobody answers, say), the renewal is given up and the old session stays as it was.
   With `renewalLoad` set (for example "read where we left off from my notes"), the new session's first message asks
   for it after the note, and that read is the one thing it does before answering. Both are options only (CVT sends
@@ -339,7 +343,7 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
   permission (`/cvt devir hep`) is recorded, but only `renewal: on` acts on it: CVT then renews at a task boundary
   without asking and leaves a quiet note ("Oturum yenilendi (240k → 45k). Geri dönmek için: /resume <id>"). Turn
   `on` only after the renewal quality test (Phase 8). `/cvt devir off` takes the permission back.
-- **SDK sessions** (Claude Holo, `claude -p`: a prompt from the SDK or `CLAUDE_CODE_ENTRYPOINT=sdk-*`) do not renew
+- **SDK sessions** (an SDK host app, `claude -p`: a prompt from the SDK or `CLAUDE_CODE_ENTRYPOINT=sdk-*`) do not renew
   unless `renewalSdk` is on; keep-warm still runs. Such a host renews itself: it reads the prepared note and its
   state through the `cvt_handoff` tool, the `renewal` log lines and `handoff/<session>.md`, and can leave
   `carry.json` for the next process (levels, flags, ids; its standing instructions and decisions are not taken from
@@ -389,7 +393,7 @@ Plugin options (`userConfig`, shown in `/config`):
 | `keepWarm` | `on` | keep the 1-hour prompt cache warm during breaks (mode `on`) |
 | `keepWarm5m` | `false` | also keep a 5-minute cache warm |
 | `keepWarmMinContext` | `100000` | the least context worth a keep-warm ping |
-| `renewalSdk` | `false` | also renew SDK sessions (Holo, `-p`); off: the host renews itself |
+| `renewalSdk` | `false` | also renew SDK sessions (an SDK app, `-p`); off: the host renews itself |
 | `renewalStartEstimate` | `85000` | what a renewed session starts at before its note: the offer's range and the report's renewal saving |
 | `profilePinned` | `vault-ops` | comma-separated skills the project profile never shortens (`vault-ops` always; the profile is logged only) |
 
