@@ -75,7 +75,7 @@
     el('circle', { r: 232, fill: 'none', stroke: C.track, 'stroke-width': 12 }, svg);
     el('circle', { r: 219, fill: 'none', stroke: C.line, 'stroke-width': 1, opacity: .45 }, svg);
 
-    // the CONTEXT arc, clockwise from the top; the scale runs to 1.5 × the renewal threshold
+    // the CONTEXT arc, clockwise from the top; the full circle is the renewal threshold (2026-12-06, the author; before: 1.5 ×)
     const arc = el('path', { d: '', fill: 'none', stroke: C.cyan, 'stroke-width': T.arc, 'stroke-linecap': 'round', filter: url('Soft') }, svg);
     if (!mini) el('text', { x: 0, y: -258, 'text-anchor': 'middle', fill: C.cyanHi, 'font-size': 10, 'letter-spacing': 2, 'font-weight': 700 }, svg, "THIS TURN'S EFFORT")
     const tri = el('path', { d: 'M -7 -250 L 7 -250 L 0 -238 Z', fill: C.cyan }, svg)
@@ -234,7 +234,8 @@
     }
     function setThreshold(t) {
       threshold = t > 0 ? t : 200000;
-      const a = -Math.PI / 2 + 2 * Math.PI / 1.5; // the threshold sits at 2/3 of the scale
+      const a = -Math.PI / 2 + 2 * Math.PI / 1.5; // (2026-12-06: the full circle is the threshold; the mark is hidden below)
+      tick.setAttribute('opacity', 0);
       const c = Math.cos(a), s = Math.sin(a);
       tickLine.setAttribute('x1', 224 * c); tickLine.setAttribute('y1', 224 * s);
       tickLine.setAttribute('x2', 246 * c); tickLine.setAttribute('y2', 246 * s);
@@ -247,7 +248,7 @@
     }
     function setCtx(tokens) {
       ctx = Math.max(0, tokens || 0);
-      const frac = Math.min(ctx / (threshold * 1.5), 1);
+      const frac = Math.min(ctx / threshold, 1);  // full at the renewal threshold
       // opts.plainArc (2026-12-06): the arc keeps its cyan however full the context is (a host that wants no alarm colour)
       const hot = !opts.plainArc && ctx >= threshold, warm = !opts.plainArc && ctx >= threshold * .6;
       const on = hot ? C.red : warm ? C.amber : C.cyan;

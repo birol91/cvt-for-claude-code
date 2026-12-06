@@ -36,8 +36,9 @@ not always on top; Minimize and Quit are in the settings view:
   track): Haiku 5.5 in the centre, the four effort levels around it, the fixed model as the ring. On each new turn the
   carrier turns the level that was sent under the pointer (in MANUAL as soon as the level is asked; no extra turn when
   the answer ends); when the level sent is not the
-  one CVT picked (your own pick in MANUAL), CVT's pick gets a dashed halo. The arc fills with the context (scale 1.5 ×
-  the renewal threshold; amber at 60 %, red past it; the white tick is the threshold). The context is the newest of
+  one CVT picked (your own pick in MANUAL), CVT's pick gets a dashed halo. The arc fills with the context (full at the
+  renewal threshold, since 2026-12-06; before, 1.5 × with a white tick at the threshold; amber at 60 %, red at the
+  threshold). The context is the newest of
   the session-start load, a running turn's `ctx` line (plugin 0.7.4, at most every 10 s) and the last turn. A renewal sends a wave. Only lines from the last minute or two
   animate; older ones settle in place. In MANUAL, CVT's proposal turns the gears to that level at the first Enter.
 - **Under the gears**: a chip for each session you are working in, three at most (the most recently active; no

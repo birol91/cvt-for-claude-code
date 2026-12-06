@@ -3,6 +3,10 @@
 What changed in each published version of the plugin. The version in force is the one in
 `plugin/.claude-plugin/plugin.json`.
 
+## App update (2026-12-06, plugin unchanged at 0.8.10)
+
+- The context arc is full at the renewal threshold (before: at 1.5 × the threshold, with a white tick marking it).
+
 ## 0.8.10 (2026-12-06)
 
 - MANUAL asks about a message with attachments (an image, a file) too; before, it was not asked at all. Such a
