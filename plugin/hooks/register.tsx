@@ -42,7 +42,7 @@ import { asPeriod, computeReport, explain, inPeriod, normalize, periodStart, ren
 import type { Period, Row } from './report'
 import {
   activity as renewActivity, approve as renewApprove, carriedTail, carryNow, devir, handoffInfo, karar, lastAnswerAsked, lastAnswerListed,
-  openJobs, onPrompt as renewPrompt, pickupNow, renewalOf, saveEffort, savingNow, sessionEnd as renewSessionEnd, sessionStart as renewSessionStart, setTail,
+  autoLoadNow, openJobs, onPrompt as renewPrompt, pickupNow, renewalOf, saveEffort, savingNow, sessionEnd as renewSessionEnd, sessionStart as renewSessionStart, setTail,
   statusLines as renewalStatus, takeFramePrefix, toolCall as renewToolCall, turnEnd as renewTurnEnd, turnStart as renewTurnStart, workRunning,
 } from './renew'
 import { FRAME_USER_SEP, SAVE_EFFORT, stripFrame } from './renewal'
@@ -1683,8 +1683,12 @@ export const register: Register = (on, options) => {
       if (e.agentId === undefined && (savingNow() || pickupNow())) {
         const s = await settingsNow($)
         const cur = asLevel(out.effort ?? '')
+        // 0.8.8: the new session's first message CVT sent itself (renewalLoad): the level MANUAL's answer named, else at
+        // least SAVE_EFFORT, like AUTO's first message
+        const own = autoLoadNow()
         if (s.mode === 'on' && savingNow()) out = { ...out, effort: saveEffort() }
-        else if (s.mode === 'on' && !s.teach) out = { ...out, effort: cur ? higher(cur, SAVE_EFFORT) : SAVE_EFFORT }
+        else if (s.mode === 'on' && own?.level) out = { ...out, effort: own.level }
+        else if (s.mode === 'on' && (own || !s.teach)) out = { ...out, effort: cur ? higher(cur, SAVE_EFFORT) : SAVE_EFFORT }
         // the turn line says the level really sent
         const sent = asLevel(out.effort ?? '')
         if (sent && out.effort !== e.effort) await update($, turnsAtom, t => (t.current?.turnId === e.turnId ? { ...t, current: { ...t.current, sent } } : t))

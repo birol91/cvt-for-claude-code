@@ -313,13 +313,17 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
   notes"), after you approve CVT sends that prompt in the old session and waits for its turn to end, so the session
   writes itself to your own memory with its full context; a message you type meanwhile is held for the new session.
   That save turn's level (0.8.7): the one you named (`/cvt renew high`); else in MANUAL CVT asks you for it when you
-  approve (high when the question cannot be shown or is dismissed; an SDK host names it itself); in AUTO and in an
+  approve (high when the question cannot be shown or is dismissed; an SDK host names it itself). In the terminal (and
+  so far as we know VS Code) Claude Code shows no plugin question outside a turn, so there it goes at high unless you
+  name it (checked live, 0.8.8); in AUTO and in an
   unattended renewal it is `high` (0.6.8–0.8.6: always `medium`). In AUTO the new session's first message (the note,
   the `renewalLoad` request and your message) also goes at least at `high`; in MANUAL it is asked about like any
   message. The save turn has 5 minutes: if it does
   not end (a permission question nobody answers, say), the renewal is given up and the old session stays as it was.
-  With `renewalLoad` set (for example "read where we left off from my notes"), the new session's first message asks
-  for it after the note, and that read is the one thing it does before answering. Both are options only (CVT sends
+  With `renewalLoad` set (for example "read where we left off from my notes"), CVT starts the new session at once
+  (0.8.8): right after the switch it sends the note with that request, the read is the one thing the session does, and
+  its answer follows without a message from you (MANUAL asks that turn's level first where the surface can show the
+  question, else `high`, which is what the terminal does; AUTO uses at least `high`). Without `renewalLoad` the note waits for your next message and goes before it. Both are options only (CVT sends
   them as prompts, so settings.json and Claude cannot set them), at most 500 characters. Measured in Phase 8 (8 real
   sessions, 145 recall questions): the note with a vault save reached 91 % on the critical questions, the note alone
   88 %, the vault alone 76 %.

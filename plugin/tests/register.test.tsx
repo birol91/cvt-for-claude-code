@@ -951,6 +951,46 @@ describe('renewal: the switch', () => {
     const n = await turn($, w, 'x', { effort: 'medium' })
     expect(efforts(w, n)[0]).not.toBe(undefined)
   })
+  // 0.8.8 (the author): with renewalLoad set the new session starts at once: CVT sends the note and the load request itself,
+  // and the answer follows. AUTO: at high; MANUAL: the level asked (high unanswered). Without renewalLoad it waits.
+  const switched = async ($: any, w: W, args: string) => {
+    await toSave($, w, args)
+    await saveTurn($, w)
+    await w.clock.advance(100)
+    expect(w.commands).toContain('clear')
+  }
+  test('0.8.8: AUTO with renewalLoad: the new session starts at once with the note and the load request, at high', { options: { mode: 'on', teach: false, renewalSave: 'kasaya kaydet', renewalLoad: 'kasadan oku, nerede kaldık' } }, async ($, on) => {
+    const w = saveWorld(on, 'low')
+    await switched($, w, 'renew')
+    const sent = w.prompts.at(-1)!
+    expect(sent).toContain('<devir-notu>')
+    expect(sent).toContain('Kullanıcının devir isteği (CVT ayarı renewalLoad, kullanıcının kendi metni): kasadan oku, nerede kaldık')
+    expect(w.origins.at(-1)).toMatchObject({ kind: 'plugin', name: 'cvt' })
+    await handoffTurn($, w, 'medium', 'The cvt plugin sent a message:\n')
+    expect(efforts(w, 'handoff')[0]).toBe('high')
+    expect(renewals(w, `${SESSION}-c1`)).toContain('pickup')
+    expect(w.asked).toEqual([])
+  })
+  test('0.8.8: AUTO, the session at xhigh: the first message CVT sends keeps xhigh (never lowered)', { options: { mode: 'on', teach: false, renewalSave: 'kasaya kaydet', renewalLoad: 'kasadan oku' } }, async ($, on) => {
+    const w = saveWorld(on, 'low')
+    await switched($, w, 'renew')
+    await handoffTurn($, w, 'xhigh', 'The cvt plugin sent a message:\n')
+    expect(efforts(w, 'handoff')[0]).toBe('xhigh')
+  })
+  test('0.8.8: MANUAL with renewalLoad: the level of the new session\'s first turn is asked; the answer is used', { options: { mode: 'on', teach: true, renewalSave: 'kasaya kaydet', renewalLoad: 'kasadan oku' } }, async ($, on) => {
+    const w = saveWorld(on, 'medium')
+    await switched($, w, 'renew high')
+    expect(w.asked.length).toBe(1)
+    expect(w.asked[0].question).toContain('first message of the new session')
+    expect(w.prompts.at(-1)!).toContain('<devir-notu>')
+    await handoffTurn($, w, 'low', 'The cvt plugin sent a message:\n')
+    expect(efforts(w, 'handoff')[0]).toBe('medium')
+  })
+  test('0.8.8: without renewalLoad nothing is sent by itself: the note waits for the person\'s message', { options: { mode: 'on', teach: false, renewalSave: 'kasaya kaydet' } }, async ($, on) => {
+    const w = saveWorld(on, 'low')
+    await switched($, w, 'renew')
+    expect(w.prompts.at(-1)).toBe('kasaya kaydet')
+  })
   test('0.8.7: renew takes low, medium, high or xhigh; max and others are refused', async ($, on) => {
     renewWorld(on)
     await start($)

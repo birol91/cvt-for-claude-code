@@ -3,6 +3,16 @@
 What changed in each published version of the plugin. The version in force is the one in
 `plugin/.claude-plugin/plugin.json`.
 
+## 0.8.8 (2026-12-06)
+
+- With "New session asks" (`renewalLoad`) set, the new session starts at once: right after the switch CVT sends the
+  handoff note with that request, and the answer follows without a message from you. MANUAL asks that turn's level
+  first where the surface can show the question; AUTO uses at least `high`. Without `renewalLoad` the note still waits
+  for your next message.
+- Checked live in an interactive terminal: the save turn, the switch and the new session's own first answer work. The
+  terminal shows no plugin question outside a turn, so there the save turn and the new session's first turn go at
+  `high`; name the save turn's level with `/cvt renew <level>`.
+
 ## 0.8.7 (2026-12-06)
 
 - `/cvt renew <low|medium|high|xhigh>` approves a renewal and names the level of the save turn (the optional

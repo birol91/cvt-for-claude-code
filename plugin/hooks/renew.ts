@@ -48,6 +48,9 @@ const fresh = () => ({
   auto: false,
   /** 0.8.7: the save turn's level, named on approval (`/cvt renew <level>` or MANUAL's answer); null: R.SAVE_EFFORT. */
   saveLevel: null as Level | null,
+  /** 0.8.8: CVT sent the new session's first message itself (renewalLoad set), at this level (null: R.SAVE_EFFORT). */
+  autoLoad: false,
+  loadLevel: null as Level | null,
   /** 0.6.6: the offer is past the daily or the chain cap ('daily-cap' | 'task-cap'): it asks, and says so. */
   overCap: null as string | null,
   /** 0.6.8: the frame waiting for the person's first message in the new session (sent before it, one turn). */
@@ -343,15 +346,17 @@ export const savingNow = (): boolean => rs.machine.phase === 'saving'
 export const saveEffort = (): Level => rs.saveLevel ?? R.SAVE_EFFORT
 /** 0.8.7: the turn now running carries the handoff note (the new session's first message). */
 export const pickupNow = (): boolean => rs.pickupTurn
+/** 0.8.8: CVT sent the new session's first message itself (renewalLoad); `level`: the one MANUAL's answer named. */
+export const autoLoadNow = (): { level: Level | null } | null => (rs.pickupTurn && rs.autoLoad ? { level: rs.loadLevel } : null)
 
 /**
  * 0.8.7 (the author): MANUAL asks the save turn's level when a renewal is approved without one. Not in an SDK session (its
  * host shows no question from outside a turn; it names the level itself, `/cvt renew <level>`). No answer: null.
  */
-async function askSaveLevel($: EngineInterface): Promise<Level | null> {
+async function askSaveLevel($: EngineInterface, question = 'CVT: which effort level for the save turn (Before renewing)?'): Promise<Level | null> {
   if (sdk) return null
   const options = ['high', ...ROUTABLE.filter(l => l !== 'high')]
-  const asked = $.ui.ask('CVT: which effort level for the save turn (Before renewing)?', { options, header: 'CVT' }).then(a => a, () => null)
+  const asked = $.ui.ask(question, { options, header: 'CVT' }).then(a => a, () => null)
   const answer = await withTimeout($, asked, R.SAVE_ASK_MS, null)
   const a = typeof answer === 'string' ? answer.trim().toLowerCase() : ''
   return ROUTABLE.find(l => a === l || a.startsWith(`${l} `)) ?? null
@@ -446,6 +451,7 @@ export async function turnEnd($: EngineInterface, t: {
   await addDecisions($, R.detectDecisions(t.answer, 'model'), 'model')
   if ((t.skip === 'handoff' || rs.pickupTurn) && rs.from) {
     rs.pickupTurn = false
+    rs.autoLoad = false
     // The start is the pickup turn's end, the person's first message included. 0.6.10 measured it at the first request
     // instead; test 2 (3rd stage) then renewed after nearly every message of a phase whose every message reads a 2 MB
     // file (the work's own size), and that phase ran 35 min slower: 0.6.11 measures at the end again.
@@ -794,7 +800,21 @@ async function doSwitch($: EngineInterface) {
   const frame = R.frameNote(note.text, note.oldSession, s.renewalLoad, true)
   rs.expectHandoff = false
   const first = rs.queue.shift()
-  if (first === undefined) {
+  if (first === undefined && s.renewalLoad) {
+    // 0.8.8 (the author): with renewalLoad set the new session starts at once: CVT sends the note and the load request, the
+    // answer follows (0.6.8–0.8.7: they waited for the person's next message). MANUAL asks that turn's level.
+    rs.loadLevel = s.teach && !auto ? await askSaveLevel($, 'CVT: which effort level for the first message of the new session (New session asks)?') : null
+    rs.expectHandoff = true
+    rs.pickupPending = true
+    rs.autoLoad = true
+    try {
+      await $.prompt.submit({ text: R.frameNote(note.text, note.oldSession, s.renewalLoad) })
+    } catch (err) {
+      rs.expectHandoff = rs.pickupPending = rs.autoLoad = false
+      rs.pendingFrame = frame
+      await log($, { kind: 'renewal', event: 'error', renewal_id: note.renewalId, why: `submit:${err instanceof Error ? err.message : String(err)}` })
+    }
+  } else if (first === undefined) {
     rs.pendingFrame = frame
   } else {
     rs.held.push(first)
