@@ -312,6 +312,10 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
   message, and any other turn (a task notification, a cron), makes the note stale and counts as "not now". CVT refuses
   to switch while a subagent runs, a background job is open, or after a Monitor, cron or wakeup it cannot follow, and
   says why.
+- **The last exchange goes along as it is** (0.8.11): at the switch CVT adds the old session's last prompt and its
+  answer to the end of the note, copied word for word from the session (not summarised), so a table or a plan the
+  work goes on from is in the new session too. The save turn and CVT's own turns are not counted; a longer answer is
+  cut at 12,000 characters (the prompt at 2,000) and says so.
 - **Saving to your own notes first** (0.6.4, optional): with `renewalSave` set (for example "save our progress to my
   notes"), after you approve CVT sends that prompt in the old session (0.8.9: at once, while the handoff note is still
   being written, so the two run side by side; the switch follows when both are done) and waits for its turn to end, so the session

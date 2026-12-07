@@ -612,6 +612,32 @@ export function buildNote(a: {
   return { text, tokens: estimateTokens(text), cut, verified: instr.verified, standing }
 }
 
+/** 0.8.11 (the author): the old session's last exchange goes into the note as it is (the work most often goes on from it). */
+export const LAST_ANSWER_MAX = 12_000
+export const LAST_PROMPT_MAX = 2_000
+export type LastExchange = { prompt: string; answer: string }
+
+/** The old session's last prompt and answer, copied by CVT (not the model's summary); empty without an answer. */
+export function lastBlock(x: LastExchange | null): string {
+  if (!x || !x.answer.trim()) return ''
+  const clip = (t: string, max: number) => {
+    const c = sanitize(t.trim())
+    return c.length > max ? c.slice(0, max).trimEnd() + CUT : c
+  }
+  return [
+    '## Önceki oturumun son mesajları (CVT birebir kopyaladı)',
+    ...(x.prompt.trim() ? ['**Kullanıcı:**', clip(x.prompt, LAST_PROMPT_MAX)] : []),
+    '**Claude:**',
+    clip(x.answer, LAST_ANSWER_MAX),
+  ].join('\n')
+}
+
+/** The note with the old session's last exchange after it. */
+export const withLast = (note: string, x: LastExchange | null): string => {
+  const b = lastBlock(x)
+  return b ? `${note}\n\n${b}` : note
+}
+
 /** The frame's tags, and anything that looks like them (case, spaces, dotless ı, full-width or angle quotes). */
 const FRAME_TAG = /[<＜‹〈]\s*\/?\s*d\s*e\s*v\s*[iıİI]\s*r\s*[-_\s]*n\s*o\s*t\s*u[^>＞›〉\n]{0,40}[>＞›〉]/giu
 const HAS_FRAME_TAG = new RegExp(FRAME_TAG.source, 'iu')

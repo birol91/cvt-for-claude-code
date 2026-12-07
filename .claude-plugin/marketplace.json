@@ -7,7 +7,7 @@
     {
       "name": "cvt",
       "source": "./plugin",
-      "version": "0.8.10",
+      "version": "0.8.11",
       "description": "Picks the reasoning effort of every message from how hard the work is; the model never changes. Not affiliated with Anthropic."
     }
   ]

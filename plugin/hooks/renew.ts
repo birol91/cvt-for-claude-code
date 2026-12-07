@@ -83,6 +83,8 @@ const fresh = () => ({
   /** The standing instructions CVT carries: the carried ones and those in the person's own messages here. */
   standing: [] as string[],
   last: null as R.LastTurn | null,
+  /** 0.8.11: the person's last prompt and its answer (CVT's own turns, the save turn included, are not counted). */
+  lastReal: null as R.LastExchange | null,
   context: 0,
   lastLevel: null as Level | number | null,
   userLevel: null as Level | null,
@@ -438,7 +440,7 @@ export const lastAnswerListed = (): boolean => rs.last !== null && R.endsWithOpt
 
 /** turn.complete of the main loop. */
 export async function turnEnd($: EngineInterface, t: {
-  skip: string | null; answer: string; end: string; failed: boolean; red: number; askedAgain: string | null
+  skip: string | null; prompt?: string; answer: string; end: string; failed: boolean; red: number; askedAgain: string | null
   context: number; sent: Level | number | null; user: Level | null; usage: TurnUsage | null
 }): Promise<void> {
   const now = await $.clock.now()
@@ -451,6 +453,7 @@ export async function turnEnd($: EngineInterface, t: {
   if (t.sent !== null) rs.lastLevel = t.sent
   if (t.user !== null) rs.userLevel = t.user
   rs.last = { answer: t.answer, failed: t.failed, end: t.end, red: t.red, askedAgain: t.askedAgain, askedTool: rs.askedTool }
+  if ((t.skip === null || t.skip === 'unasked') && t.answer.trim()) rs.lastReal = { prompt: t.prompt ?? '', answer: t.answer }
   if (t.skip === null && rs.carry) rs.userTurnsSince++
   await addDecisions($, R.detectDecisions(t.answer, 'model'), 'model')
   if ((t.skip === 'handoff' || rs.pickupTurn) && rs.from) {
@@ -791,6 +794,7 @@ async function doSwitch($: EngineInterface) {
   if (step(wasSaving ? 'saved' : 'begin', now) !== 'begin' || !rs.note) return
   const note = rs.note
   const auto = rs.auto
+  const noteText = R.withLast(note.text, rs.lastReal)
   // Messages held while the old session saved itself (0.8.9: early too) go to the new session too.
   if (!wasSaving && rs.early !== 'done') rs.queue = []
   await log($, { kind: 'renewal', event: auto ? 'auto' : 'switch', renewal_id: note.renewalId, context_before: note.context, note_tokens: note.tokens, old_session: note.oldSession })
@@ -830,7 +834,7 @@ async function doSwitch($: EngineInterface) {
   for (const d of rs.decisions) await log($, { kind: 'decision', text: d.text, turn: d.turn, from: 'carried' })
   // 0.6.8 (the author): no handoff turn of its own. The frame waits for the person's next message and goes before it, one
   // turn; a message typed during the switch takes it at once.
-  const frame = R.frameNote(note.text, note.oldSession, s.renewalLoad, true)
+  const frame = R.frameNote(noteText, note.oldSession, s.renewalLoad, true)
   rs.expectHandoff = false
   const first = rs.queue.shift()
   if (first === undefined && s.renewalLoad) {
@@ -841,7 +845,7 @@ async function doSwitch($: EngineInterface) {
     rs.pickupPending = true
     rs.autoLoad = true
     try {
-      await $.prompt.submit({ text: R.frameNote(note.text, note.oldSession, s.renewalLoad) })
+      await $.prompt.submit({ text: R.frameNote(noteText, note.oldSession, s.renewalLoad) })
     } catch (err) {
       rs.expectHandoff = rs.pickupPending = rs.autoLoad = false
       rs.pendingFrame = frame
@@ -993,6 +997,6 @@ export function handoffInfo(): string {
     note_tokens: note?.tokens ?? null, prepared_at: note ? iso(note.preparedAt) : null, stale: note ? rs.noteStale : null,
     old_session: note?.oldSession ?? null, note_path: note?.path ?? null, cut_sections: note?.cut ?? [],
   }
-  return `${JSON.stringify(head, null, 2)}\n\n${note ? R.frameNote(note.text, note.oldSession) : '(no handoff note prepared in this session)'}`
+  return `${JSON.stringify(head, null, 2)}\n\n${note ? R.frameNote(R.withLast(note.text, rs.lastReal), note.oldSession) : '(no handoff note prepared in this session)'}`
 }
 

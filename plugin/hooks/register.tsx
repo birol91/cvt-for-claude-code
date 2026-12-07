@@ -1745,7 +1745,7 @@ export const register: Register = (on, options) => {
         const f = await finishTurn($, rec, run, e)
         await update($, turnsAtom, cur => ({ ...cur, current: null, last: f.done }))
         await renewTurnEnd($, {
-          skip: rec.skip, answer: e.answer ?? '', end: e.reason, failed: f.done.failed, red: f.red, askedAgain: f.askedAgain,
+          skip: rec.skip, prompt: rec.full || rec.text, answer: e.answer ?? '', end: e.reason, failed: f.done.failed, red: f.red, askedAgain: f.askedAgain,
           context: rec.contextTokens, sent: rec.sent, user: asLevel(rec.session) ?? rec.user, usage: f.usage,
         })
       }, undefined)

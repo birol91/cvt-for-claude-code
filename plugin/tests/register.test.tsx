@@ -972,6 +972,21 @@ describe('renewal: the switch', () => {
     expect(renewals(w, `${SESSION}-c1`)).toContain('pickup')
     expect(w.asked).toEqual([])
   })
+  // 0.8.11 (the author): the old session's last real answer goes into the note as it is; the save turn's answer does not
+  test('0.8.11: the note carries the last prompt and answer before the renewal, not the save turn', { options: { mode: 'on', teach: false, renewalSave: 'kasaya kaydet', renewalLoad: 'kasadan oku' } }, async ($, on) => {
+    const w = saveWorld(on, 'low')
+    await start($)
+    await turn($, w, 'bana bir tablo yap', { effort: 'medium', answer: '| Grup | Madde |\n|---|---|\n| Kural | gci() |' })
+    await w.clock.advance(70_000)
+    await cvt($, 'renew')
+    await w.clock.advance(100)
+    await saveTurn($, w)
+    await w.clock.advance(100)
+    const sent = w.prompts.at(-1)!
+    expect(sent).toContain('## Önceki oturumun son mesajları (CVT birebir kopyaladı)\n**Kullanıcı:**\nbana bir tablo yap\n**Claude:**\n| Grup | Madde |')
+    expect(sent.indexOf('Önceki oturumun son mesajları')).toBeLessThan(sent.indexOf('</devir-notu>'))
+    expect(sent).not.toContain('Kasaya kaydedildi.')
+  })
   test('0.8.8: AUTO, the session at xhigh: the first message CVT sends keeps xhigh (never lowered)', { options: { mode: 'on', teach: false, renewalSave: 'kasaya kaydet', renewalLoad: 'kasadan oku' } }, async ($, on) => {
     const w = saveWorld(on, 'low')
     await switched($, w, 'renew')

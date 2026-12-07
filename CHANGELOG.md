@@ -3,6 +3,13 @@
 What changed in each published version of the plugin. The version in force is the one in
 `plugin/.claude-plugin/plugin.json`.
 
+## 0.8.11 (2026-12-07)
+
+- At a renewal the old session's last prompt and its answer go to the end of the handoff note word for word, copied
+  by CVT from the session rather than summarised: a table or a plan made just before the renewal, which the work goes
+  on from, is now in the new session too. The save turn and CVT's own turns are not counted; a longer answer is cut
+  at 12,000 characters (the prompt at 2,000) and says so. The rest of the note is unchanged.
+
 ## App 0.3.1 (2026-12-06, plugin unchanged at 0.8.10)
 
 - One chip per conversation: a session that went on in a newer one of the same project and app (an app restart that

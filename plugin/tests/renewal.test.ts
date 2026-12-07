@@ -9,7 +9,7 @@ import {
   CHARS_PER_TOKEN, DAILY_CAP, DECISIONS_MAX, FORK_TEXT_MAX, IDLE, IDLE_MS, NOTE_MAX_TOKENS, NOTE_PROMPT, PREP_WARM_MS, QUESTION_BUDGET,
   STANDING_MAX, TASK_CAP, TIMEOUTS, WARM, WARM_GAP_MAX, WARM_IDLE_MAX,
   CARRY_FRESH_MS, addDecisions, addStanding, buildNote, cacheCheck, carriedTexts, carryFor, checkInstructions, diskCarry, decisionsBlock, detBlock, detectDecisions,
-  detectStanding, endsWithQuestion, frameNote, isApprovalText, isFrame, stripFrame, FRAME_USER_SEP, isUsersQuote, offerCheck, offerFloor, offerText, parseGitStatus,
+  detectStanding, endsWithQuestion, frameNote, lastBlock, withLast, LAST_ANSWER_MAX, LAST_PROMPT_MAX, isApprovalText, isFrame, stripFrame, FRAME_USER_SEP, isUsersQuote, offerCheck, offerFloor, offerText, parseGitStatus,
   parseSections, quotesIn, sanitize, standingBlock, taskBoundary, transition, ttlOf, userTextsFromTranscript, warmCheck,
 } from '../hooks/renewal'
 import type { Carry, Det, Machine, OfferInput, WarmInput } from '../hooks/renewal'
@@ -618,5 +618,31 @@ describe('0.4.2: carry.json keeps the standing instructions and the decisions, n
     // At most what the running lists hold.
     expect(carriedTexts({ quotes: Array.from({ length: STANDING_MAX + 5 }, (_, i) => `talimat numara ${i}`) }).quotes.length).toBe(STANDING_MAX)
     expect(carriedTexts({ decisions: Array.from({ length: DECISIONS_MAX + 5 }, (_, i) => d(`karar numara ${i}`)) }).decisions.length).toBe(DECISIONS_MAX)
+  })
+})
+
+// 0.8.11 (the author): the new session did not see the table the old session's last answer held; that answer is copied
+describe('the old session\'s last exchange', () => {
+  test('copied as it is after the note, the prompt first', () => {
+    const table = '| Grup | Madde |\n|---|---|\n| Kural | gci() |'
+    const b = lastBlock({ prompt: 'bana bir tablo yap', answer: table })
+    expect(b.startsWith('## Önceki oturumun son mesajları (CVT birebir kopyaladı)')).toBe(true)
+    expect(b).toContain('**Kullanıcı:**\nbana bir tablo yap')
+    expect(b).toContain(`**Claude:**\n${table}`)
+    expect(withLast('# Devir notu (CVT)', { prompt: 'x', answer: table })).toBe(`# Devir notu (CVT)\n\n${lastBlock({ prompt: 'x', answer: table })}`)
+  })
+  test('nothing without an answer; no prompt line without a prompt', () => {
+    expect(lastBlock(null)).toBe('')
+    expect(lastBlock({ prompt: 'p', answer: '   ' })).toBe('')
+    expect(withLast('note', null)).toBe('note')
+    expect(lastBlock({ prompt: '', answer: 'a' })).not.toContain('**Kullanıcı:**')
+  })
+  test('a long answer or prompt is cut from the end and says so; env lines go as in the note', () => {
+    const b = lastBlock({ prompt: 'p'.repeat(LAST_PROMPT_MAX + 50), answer: 'a'.repeat(LAST_ANSWER_MAX + 500) })
+    expect(b).toContain('a'.repeat(LAST_ANSWER_MAX))
+    expect(b).not.toContain('a'.repeat(LAST_ANSWER_MAX + 1))
+    expect(b).not.toContain('p'.repeat(LAST_PROMPT_MAX + 1))
+    expect(b.match(/\[CVT: kısaltıldı\]/g)?.length).toBe(2)
+    expect(lastBlock({ prompt: '', answer: 'ok\nAPI_KEY=abc123' })).not.toContain('abc123')
   })
 })
