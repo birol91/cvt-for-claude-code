@@ -1033,6 +1033,26 @@ describe('renewal: the switch', () => {
     expect(r.indexOf('saved')).toBeLessThan(r.indexOf('note'))
     expect(r.filter(e => e === 'save').length).toBe(1)
   })
+  // 0.8.12 (the author): seen live at 840k: the early save turn ran two minutes, the note was ready in six seconds,
+  // and the approved phase's 30 s timeout gave the renewal up while the save still ran ("expire"); nothing switched
+  test('0.8.12: a save turn running past 30 s after the note is ready does not give the renewal up', { options: { mode: 'on', teach: false, renewalSave: 'kasaya kaydet' } }, async ($, on) => {
+    const w = saveWorld(on, 'low')
+    await start($)
+    await turn($, w, '!düşün neden?', { effort: 'medium' })
+    await w.clock.advance(70_000)
+    await cvt($, 'renew')
+    await w.clock.advance(100)
+    expect(w.prompts.at(-1)).toBe('kasaya kaydet')
+    await $.turn.start({ text: 'kasaya kaydet', turnId: 'save' })
+    for await (const _ of $.turn.step({ turnId: 'save', index: 0, model: OPUS, effort: 'medium', messageCount: 3 }));
+    await w.clock.advance(120_000)  // the save turn still runs; the note is long ready
+    expect(renewals(w)).toContain('note')
+    expect(renewals(w)).not.toContain('expire')
+    expect(w.commands.includes('clear')).toBe(false)
+    await $.turn.complete({ answer: 'Kasaya kaydedildi.', durationMs: 10, isAborted: false, turnId: 'save', reason: 'answer', usage: { ...USAGE, model: OPUS } })
+    await w.clock.advance(200)
+    expect(w.commands).toContain('clear')
+  })
   test('0.8.7: renew takes low, medium, high or xhigh; max and others are refused', async ($, on) => {
     renewWorld(on)
     await start($)

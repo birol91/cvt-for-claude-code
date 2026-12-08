@@ -3,6 +3,14 @@
 What changed in each published version of the plugin. The version in force is the one in
 `plugin/.claude-plugin/plugin.json`.
 
+## 0.8.12 (2026-12-08)
+
+- A save turn ("save to your own notes first", `renewalSave`) that takes longer than 30 seconds no longer makes the
+  approved renewal give up. Since 0.8.9 the save starts beside the handoff note; once the note was ready, the
+  approved phase still had its own 30-second limit, so a long save (two minutes with a very large context) let the
+  renewal expire and nothing switched. While the save runs, the renewal now waits for it up to the save's own limit
+  (5 minutes).
+
 ## 0.8.11 (2026-12-07)
 
 - At a renewal the old session's last prompt and its answer go to the end of the handoff note word for word, copied

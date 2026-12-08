@@ -885,7 +885,10 @@ export async function tick($: EngineInterface): Promise<void> {
     await safely($, 'settings sync', () => syncOverrides($, 30_000), undefined)
     const s = await settingsNow($)
     const before = rs.machine.phase
-    const timedOut = step('tick', now)
+    // 0.8.12: while the early save turn runs, the approved phase waits for it under the save's own limit (5 min), not
+    // its 30 s (seen live at 840k: the save ran two minutes and the renewal expired under it)
+    const saveRuns = rs.early === 'running' && before === 'approved' && now - rs.machine.since < R.TIMEOUTS.saving
+    const timedOut = saveRuns ? 'none' : step('tick', now)
     // A handoff turn that never came must not take the next real message for itself.
     if (rs.machine.phase === 'idle' && (before === 'switching' || before === 'done')) rs.expectHandoff = false
     if (timedOut === 'expire') {
