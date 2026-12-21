@@ -32,7 +32,13 @@ export const higher = (a: Level, b: Level): Level => (rank(a) >= rank(b) ? a : b
  * realistic-size inputs: p50 666 ms, p90 806 ms, max 1930 ms; research/phase6/results/latency_6b*.json): p90 plus a
  * margin that covers the observed tail.
  */
-export const SOFT_DEADLINE_MS = 2000
+export const SOFT_DEADLINE_MS = 3000
+/**
+ * 0.8.13 (the author): MANUAL's soft deadline, ms. The question dialog waits for the person anyway, so the proposal may take
+ * longer: with 2 s a quarter of the messages (91 of 372, 2026-12-05–10) went out untyped and taught nothing. AUTO keeps
+ * SOFT_DEADLINE_MS (3 s, was 2 s), where waiting is the answer's own delay.
+ */
+export const TEACH_DEADLINE_MS = 5000
 
 export const DEFAULTS: Settings = {
   // 0.7.0 (2026-12-05, the author): the shadow mode is gone; a new install starts in MANUAL (on + teach).
@@ -252,6 +258,8 @@ export type TurnContext = {
   feedbackIfCorrection?: boolean
   /** Why this message may not run at low whatever its label (rubric.lowBlock), or null. */
   lowBlock?: string | null
+  /** 0.8.14: the person chose low for at least two similar messages (hooks/picks.ts): low may go beyond the whitelist. */
+  lowBacked?: boolean
   /** For a value read: the value or file it asks about is in the data (rubric.referenceSeen). */
   valueRef?: boolean
   /** The classifier was skipped: its circuit breaker is open after repeated failures. */
@@ -313,6 +321,14 @@ export function decideTurn(args: {
    */
   ack?: { cls: 'continue' | 'start' | null; prevOffer: boolean; prev: Level | null; pick?: boolean }
   ctx?: TurnContext
+  /**
+   * 0.8.17 (the author, VITE-15): MANUAL's proposal, which the person confirms or changes. The rules that only lift a
+   * proposal to the person's own level (the low whitelist and low guard turned back, the carried level after a renewal,
+   * an ack or a pick after an offer) lift it to medium at most, and the irreversible floor does not lift it: on 527 picks
+   * those raised CVT to high where the author chose medium or low (19 irreversible, 29 low/medium labels). The failed-turn,
+   * injection and feedback floors stay; AUTO (no `manual`) is unchanged.
+   */
+  manual?: boolean
 }): TurnPlan {
   const { settings, pin, skip, flags } = args
   const ctx = args.ctx ?? NO_CONTEXT
@@ -325,6 +341,9 @@ export function decideTurn(args: {
   if (skip === 'slash') return leave('skip:slash', session)
   const user = pin?.level ?? session
   if (user === 'max') return leave('max', user)
+  const manual = args.manual === true
+  /** The floor the person's-own-level rules use: their level, or at most medium for MANUAL's proposal (0.8.17). */
+  const userFloor: Level = manual && rank(user) > rank('medium') ? 'medium' : user
 
   let would: Level
   let reason: string
@@ -336,7 +355,8 @@ export function decideTurn(args: {
       rules.push(rule)
     }
   }
-  const carry = args.carry
+  // 0.8.17: MANUAL's proposal after a renewal is decided like any other turn (the carried level is no floor there)
+  const carry = manual ? undefined : args.carry
   const cls = args.classified
   const fixed = settings.fixedLevel !== 'user'
   // 0.6.5 (Phase 8 test 3, the author): the classifier never takes a turn to xhigh by itself; there xhigh cost 1.3-4.7x for
@@ -398,19 +418,22 @@ export function decideTurn(args: {
       // 0.5.3 (Phase 8 blind labels): a low LABEL turned back because of its kind (off the whitelist), a review verb or a
       // thinking question runs at the user's own level, not medium: the author put most of those at high. A low that came from
       // a down lesson (the person's own words) is turned back to medium only, as before.
-      const back: Level = rules.includes('lesson-down') || rules.includes('global-down') ? 'medium' : user
+      const back: Level = rules.includes('lesson-down') || rules.includes('global-down') ? 'medium' : userFloor
       const thinking = ctx.lowBlock === 'question' || ctx.lowBlock === 'review'
-      if (!okType) floor(thinking ? back : 'medium', 'whitelist')
-      else if (!evidence) floor('medium', 'whitelist')
+      // 0.8.14 (the author): a low the person chose for similar messages (lowBacked) passes the whitelist, the question guard
+      // and the missing-reference guard; a review, a long or coded message and every safety floor below still hold
+      const backed = ctx.lowBacked === true
+      if (!okType && !backed) floor(thinking ? back : 'medium', 'whitelist')
+      else if (okType && !evidence && !backed) floor('medium', 'whitelist')
       // The low guard: the code's own evidence, whatever the label said (0.4.1).
-      else if (ctx.lowBlock === 'review' || (ctx.lowBlock === 'question' && type !== 'value_read')) floor(back, `low-guard:${ctx.lowBlock}`)
+      else if (ctx.lowBlock === 'review' || (ctx.lowBlock === 'question' && type !== 'value_read' && !backed)) floor(back, `low-guard:${ctx.lowBlock}`)
       else if (ctx.lowBlock && ctx.lowBlock !== 'question') floor('medium', `low-guard:${ctx.lowBlock}`)
-      else if (type === 'value_read' && ctx.valueRef === false) floor('medium', 'low-guard:no-ref')
+      else if (type === 'value_read' && ctx.valueRef === false && !backed) floor('medium', 'low-guard:no-ref')
     }
     if (ctx.injection) floor(user, 'injection')
-    if (type === 'irreversible' || ctx.irreversible) floor('high', 'irreversible')
+    if (!manual && (type === 'irreversible' || ctx.irreversible)) floor('high', 'irreversible')
     if (ctx.statusRunning) floor('medium', 'status-running')
-    if (ctx.prev?.failed) floor('high', 'failed')
+    if (ctx.prev?.failed || (manual && args.carry?.prevFailed)) floor('high', 'failed')
     if (cls?.correction && ctx.prev?.lowered && ctx.prev.level) floor(up(ctx.prev.level), 'correction')
     // Ongoing work: at most one level down from the previous routed turn; an independent simple question (a low
     // type) is free.
@@ -423,8 +446,8 @@ export function decideTurn(args: {
   }
   if (carry && !pin && !skip && rank(would) < rank(user)) [would, reason] = [user, `${reason}+floor`]
   // After an answer that asked or offered, any ack runs at least at the user's level ("evet" after "İstersen düzelteyim").
-  if (args.ack?.cls && args.ack.prevOffer && !pin && !skip && rank(would) < rank(user)) [would, reason] = [user, `${reason}+start`]
-  if (args.ack?.pick && !pin && !skip) floor(user, 'offer-pick')
+  if (args.ack?.cls && args.ack.prevOffer && !pin && !skip && rank(would) < rank(userFloor)) [would, reason] = [userFloor, `${reason}+start`]
+  if (args.ack?.pick && !pin && !skip) floor(userFloor, 'offer-pick')
   // Explicit feedback: this turn at least one level above the previous turn's sent level (the person's own ask).
   // `!düşün` with new content counts only when the classifier calls the message a correction.
   const fb = ctx.feedback && (!ctx.feedbackIfCorrection || cls?.correction === true)
@@ -590,17 +613,31 @@ type Simple = { words: string[]; redirects: { op: string; target: string }[] }
  * A Bash command read as simple commands (best effort, no expansion): split on ; & && | || |& and newlines, each
  * redirection kept apart with its target. `dynamic` when it holds what this reading cannot follow: a command or
  * process substitution, parentheses (a subshell), or a here-document.
+ * 0.8.18: a here-document's body is another program's input, not shell: its lines are not read as commands (a python
+ * line `mv = a / 2` read as `mv /` and refused an edit, seen live 2026-12-17), unless the command holds a shell that may
+ * run it (`bash <<EOF`, `… | sh`, a script written and run): then the body is read as commands, as before. The folder's
+ * own name is searched in the whole text either way (namesDir).
  */
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'source', '.', 'eval'])
 function parseBash(cmd: string): { cmds: Simple[]; dynamic: boolean } {
+  const r = parseShell(cmd, true)
+  const shell = r.cmds.some(c => c.words.some(w => SHELLS.has(w.slice(w.lastIndexOf('/') + 1))))
+  return shell ? parseShell(cmd, false) : r
+}
+function parseShell(cmd: string, skipHere: boolean): { cmds: Simple[]; dynamic: boolean } {
   const cmds: Simple[] = [{ words: [], redirects: [] }]
+  /** Here-document delimiters whose bodies start at the next newline. */
+  const here: { tag: string; tabs: boolean }[] = []
   let dynamic = false
   let word: string | null = null
   let redirect: string | null = null
   const cur = () => cmds[cmds.length - 1]
   const end = () => {
     if (word === null) return
-    if (redirect !== null) cur().redirects.push({ op: redirect, target: word })
-    else cur().words.push(word)
+    if (redirect !== null) {
+      cur().redirects.push({ op: redirect, target: word })
+      if (redirect === '<<' || redirect === '<<-') here.push({ tag: word, tabs: redirect === '<<-' })
+    } else cur().words.push(word)
     word = redirect = null
   }
   for (let i = 0; i < cmd.length; i++) {
@@ -629,7 +666,8 @@ function parseBash(cmd: string): { cmds: Simple[]; dynamic: boolean } {
       if (ch === '&') op = cmd[++k] === '>' ? (k++, '&>>') : '&>'
       else if (cmd[k] === ch || cmd[k] === '|' || cmd[k] === '&' || (ch === '<' && cmd[k] === '>')) op += cmd[k++]
       if (op === '<<' && cmd[k] === '<') op += cmd[k++]
-      if (cmd[k] === '(' || op === '<<') dynamic = true
+      else if (op === '<<' && cmd[k] === '-') op += cmd[k++]
+      if (cmd[k] === '(' || op === '<<' || op === '<<-') dynamic = true
       redirect = op
       i = k - 1
     } else if (ch === ';' || ch === '\n' || ch === '|' || ch === '&') {
@@ -638,6 +676,17 @@ function parseBash(cmd: string): { cmds: Simple[]; dynamic: boolean } {
       redirect = null
       cmds.push({ words: [], redirects: [] })
       if ((ch === '|' || ch === '&') && (cmd[i + 1] === ch || (ch === '|' && cmd[i + 1] === '&'))) i++
+      // the bodies of this line's here-documents: skipped up to each one's closing line (or the end)
+      if (ch === '\n' && skipHere) {
+        for (const h of here.splice(0)) {
+          for (;;) {
+            const nl = cmd.indexOf('\n', i + 1)
+            const line = cmd.slice(i + 1, nl < 0 ? cmd.length : nl)
+            i = nl < 0 ? cmd.length : nl
+            if (nl < 0 || (h.tabs ? line.replace(/^\t+/, '') : line) === h.tag) break
+          }
+        }
+      } else if (ch === '\n') here.length = 0
     } else if (/\s/.test(ch)) end()
     else {
       if (ch === '`' || ch === '(' || ch === ')' || (ch === '$' && cmd[i + 1] === '(')) dynamic = true

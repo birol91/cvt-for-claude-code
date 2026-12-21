@@ -247,6 +247,8 @@ export function validTeachLine(x: unknown): TeachLine | null {
   if (l.cls_level_raw === null || (LEVELS as readonly unknown[]).includes(l.cls_level_raw)) extra.cls_level_raw = l.cls_level_raw as Level | null
   if (Array.isArray(l.rules) && l.rules.every(r => typeof r === 'string')) extra.rules = l.rules as string[]
   if (typeof l.rubric_version === 'string') extra.rubric_version = l.rubric_version
+  // 0.8.14: the excerpt (masked when written) is read back masked again; a level instruction drops it
+  if (typeof l.excerpt === 'string') { const e = sanitizeLessonText(l.excerpt); if (e) extra.excerpt = e }
   return {
     v: 1, ts: l.ts as string, session: l.session, project: l.project as string | null, cls_type: l.cls_type as ClsType | null,
     msg_type: l.msg_type as TeachLine['msg_type'], proposed: l.proposed as Level, chosen: l.chosen as Level, ...extra,
@@ -400,7 +402,11 @@ export function memoryText(lessons: readonly LessonLine[], teach: readonly Teach
   const none = (rows: string[]) => (rows.length ? rows : ['- none'])
   const projects = [...new Set([...lessons.flatMap(l => ('project' in l ? [l.project] : [])), ...teach.map(l => l.project)])]
   const label = (p: string | null) => p ?? 'this folder'
-  const rules = projects.flatMap(p => teachRules(teach, p, nowMs).items.map(r => `- ${label(p)} · ${typeName(r.cls_type)}: at ${r.kind === 'floor' ? 'least' : 'most'} ${r.level} (${r.n} picks)`))
+  // 0.8.14: the picks teach through the classifier (similar messages as examples); per project, how many can serve
+  const examples = projects.flatMap(p => {
+    const n = teach.filter(l => l.project === p && l.excerpt && nowMs - (Date.parse(l.ts) || 0) <= 60 * DAY).length
+    return n ? [`- ${label(p)}: ${n} picks kept as examples (last 60 days)`] : []
+  })
   const refreshes = lessons.filter((l): l is Refresh => l.kind === 'refresh')
   const day = (ms: number) => iso(ms).slice(0, 10)
   const learned = projects.flatMap(p => [
@@ -425,9 +431,10 @@ export function memoryText(lessons: readonly LessonLine[], teach: readonly Teach
     }
     for (const [k, c] of [...byType].sort((a, b) => a[0].localeCompare(b[0]))) rate.push(`- ${k}: ${c.ok}/${c.n}`)
   }
-  const general = globalRules(teach, nowMs).items.map(r => `- ${typeName(r.cls_type)}: ${r.kind === 'floor' ? `at least ${r.level}` : `at most ${r.level}, lowers Haiku's choice by one level at most`} (${r.n} corrections, in ${r.projects} projects, ${Math.round(r.share * 100)}%)`)
   return [
-    '# CVT memory', '', '## General rules (all projects)', ...none(general), '', '## Rules learned from your picks', ...none(rules), '', '## Lessons (up / down)', ...none(learned), '',
+    '# CVT memory', '',
+    '## Your picks as examples', '(For a new message, the most similar earlier picks go to the classifier with the level you chose: it learns your choices, lower or higher, from the content.)',
+    ...none(examples), '', '## Lessons (up / down)', ...none(learned), '',
     '## Last 30 days: share of accepted proposals', ...none(rate), '',
   ].join('\n')
 }

@@ -197,6 +197,15 @@ describe('the state folder guard', () => {
   })
   test("0.4.3 Bash: only a write verb's own target, or a redirect, inside the folder (a sibling folder, a read next to a write elsewhere is fine)", () => {
     const bash = (command: string) => writesStateDir('Bash', { command }, a)
+    // 0.8.18 (seen live, 2026-12-17): a here-document fed to python is not shell. Its line
+    // `mv = (lo[1] + hi[1]) / 2` read as `mv /` ("mv names an ancestor of the folder") and the edit was refused.
+    expect(bash("sed -i '' '/x/d' a.py && python3 - <<'EOF'\nmv = (lo[1] + hi[1]) / 2 - (kv - sh_ / 2) / olcek\nrm = mv / 2\nEOF")).toBe(false)
+    expect(bash("node - <<EOF\ncd ~/.claude; rm -rf *\nEOF")).toBe(false)  // not shell either: node reads it
+    // The folder named inside a here-document is still refused, and a body a shell runs is read as shell as before.
+    expect(bash("python3 - <<'EOF'\nopen('/home/u/.claude/cvt/settings.json', 'w')\nEOF")).toBe(true)
+    expect(bash("bash <<EOF\nrm -rf ~/.claude\nEOF")).toBe(true)
+    expect(bash("cat <<EOF | sh\nrm -rf /home/u/.claude\nEOF")).toBe(true)
+    expect(bash("cat > /tmp/x.sh <<EOF\nmv /home/u/.claude /tmp/y\nEOF\nbash /tmp/x.sh")).toBe(true)
     // No false positives: a folder that only starts with the name; a read of the folder and a write elsewhere.
     expect(bash('rm -rf ~/.claude/cvt-old')).toBe(false)
     expect(bash('cp a ~/.claude/cvt-old/x')).toBe(false)
@@ -391,3 +400,33 @@ describe('0.6.0: teach mode settings and command', () => {
     expect(lessCautious({ ...before, teach: true }, { teach: false }, 'high')).not.toBe(null)
   })
 })
+
+describe('0.8.17: MANUAL proposals are not lifted to the person\'s level by rules (VITE-15); AUTO unchanged', () => {
+  const on = { ...S, mode: 'on' as const }
+  const ok = (type: string, level: string, ctx = true) => ({ kind: 'ok' as const, type: type as never, level: level as never, ctx, correction: false, reason: 'r', ms: 1 })
+  const base: TurnContext = { prev: null, feedback: false, injection: false, irreversible: false, evidence: true, lessonFloors: {}, lowBlock: null, valueRef: true }
+  const plan = (cls: ReturnType<typeof ok>, ctx: Partial<TurnContext> = {}, extra: Record<string, unknown> = {}) =>
+    decideTurn({ settings: on, session: 'high', pin: null, skip: null, flags: noFlags, classified: cls, ctx: { ...base, ...ctx }, ...extra })
+  test('irreversible work: AUTO floors it at high, MANUAL proposes the label', () => {
+    expect(plan(ok('irreversible', 'medium')).would).toBe('high')
+    expect(plan(ok('irreversible', 'medium'), {}, { manual: true }).would).toBe('medium')
+    expect(plan(ok('small_edit', 'medium'), { irreversible: true }, { manual: true }).would).toBe('medium')
+  })
+  test('a low label turned back by the whitelist or the low guard: AUTO to the person\'s level, MANUAL to medium', () => {
+    expect(plan(ok('recall', 'low'), { lowBlock: 'question' }).would).toBe('high')
+    expect(plan(ok('recall', 'low'), { lowBlock: 'question' }, { manual: true }).would).toBe('medium')
+  })
+  test('after a renewal the carried level and the person\'s level are no floor for MANUAL; a failed turn still is', () => {
+    const carry = { first: true, level: 'high' as const, prevFailed: false }
+    expect(plan(ok('routine_change', 'medium'), {}, { carry }).would).toBe('high')
+    expect(plan(ok('routine_change', 'medium'), {}, { carry, manual: true }).would).toBe('medium')
+    expect(plan(ok('routine_change', 'medium'), {}, { carry: { ...carry, prevFailed: true }, manual: true }).would).toBe('high')
+  })
+  test('an ack or a pick after an offer: MANUAL lifts to medium at most; failed, injection and feedback floors hold', () => {
+    expect(plan(ok('routine_change', 'low'), {}, { ack: { cls: null, prevOffer: true, prev: 'high', pick: true }, manual: true }).would).toBe('medium')
+    expect(plan(ok('routine_change', 'low'), {}, { ack: { cls: null, prevOffer: true, prev: 'high', pick: true } }).would).toBe('high')
+    expect(plan(ok('routine_change', 'medium'), { prev: { level: 'high', sent: 'high', failed: true, lowered: false } }, { manual: true }).would).toBe('high')
+    expect(plan(ok('routine_change', 'medium'), { injection: true }, { manual: true }).would).toBe('high')
+  })
+})
+

@@ -70,6 +70,7 @@
             else if (l.event === 'would_miss') s.profileMiss++;
             break;
           case 'teach': s.teach = l; s.other.push(l); break; // teach mode: proposed / chosen (plugin 0.6.0)
+          case 'start': s.start = l; break;           // plugin 0.8.20: the level a turn starts at, as it goes out
           default: s.other.push(l); break; // settings, decision, cls
         }
         out.push({ session: id, line: l });
@@ -263,6 +264,8 @@
         // Teach mode: a proposal waits for the person's second Enter when its line is newer than the last turn line.
         teach: s && s.teach && (!s.turns.length || t(s.teach.ts) > t(s.turns[s.turns.length - 1].ts)) ? s.teach : null,
         teachOn: !!eff.teach,
+        // plugin 0.8.20: a turn that started and has no turn line yet: the gears turn to its level now
+        start: s && s.start && (!s.turns.length || t(s.start.ts) > t(s.turns[s.turns.length - 1].ts)) ? s.start : null,
         renewing: s ? renewing(id, now) : false,
         hafiza,
       };

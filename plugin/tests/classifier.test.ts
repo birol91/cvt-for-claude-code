@@ -323,7 +323,7 @@ describe('personal lessons', () => {
   test('per project; one feedback lives 7 days; a refresh (repeat or failure) makes only that lesson 30; forget removes; the version changes', () => {
     const a = newLesson({ project: 'p', clsType: 'debug', from: 'low', text: 'a', ts: at(0) })!
     const other = newLesson({ project: 'q', clsType: 'debug', from: 'medium', text: 'b', ts: at(0) })!
-    expect(a).toMatchObject({ ttl_days: 7, rubric_version: 'r5' })
+    expect(a).toMatchObject({ ttl_days: 7, rubric_version: 'r7' })
     const lines: LessonLine[] = [a, other]
     expect(activeLessons(lines, 'p', T0 + 6 * 86_400_000).map(l => l.id)).toEqual([a.id])
     expect(activeLessons(lines, 'p', T0 + 8 * 86_400_000)).toEqual([])

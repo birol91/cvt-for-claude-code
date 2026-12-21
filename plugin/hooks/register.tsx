@@ -20,15 +20,16 @@ import type { EngineInterface, Register } from 'claude-code'
 import type {
   AutoDownLine, ClsResult, ClsType, Controls, LabelLine, LedgerLine, LessonLine, Level, LogLine, MsgType, RenewalView, Settings, SettingsOverrides, TeachLine, TurnRecord, Turns, TurnUsage,
 } from '../types'
-import { classify, lateResult } from './classifier'
+import { CLS_HARD_TIMEOUT_MS, classify, lateResult } from './classifier'
+import { excerptOf, lowBacked, similarPicks } from './picks'
 import {
   AUTO_DOWN, DOWN_BY_USER, LESSON_DAYS, LESSON_DAYS_SHORT, activeDownLessons, activeLessons, autoDownDue, autoDownType, downText, downType, isDownwardFeedback, learnedNote,
-  lessonCaps, lessonFloors, lessonHints, lessonsText, lessonsVersion, memoryText, mergeTeach, newDownLesson, newLesson, refreshOf, teachRules, teachText, validAutoLine, validLessonLine,
-  validTeachLine, globalRules, globalText, mergeGlobal,
+  lessonCaps, lessonFloors, lessonHints, lessonsText, lessonsVersion, memoryText, mergeTeach, newDownLesson, newLesson, refreshOf, teachRules, validAutoLine, validLessonLine,
+  validTeachLine, globalRules,
 } from './lessons'
 import type { DownLesson } from './lessons'
 import {
-  BY_USER_TEXT, DEFAULTS, INTENT, LEVELS, ROUTABLE, USAGE, USER_ORIGINS, asLevel, decideTurn, effectiveSettings, groundingProblem, hasUltrathink, higher, indicatorLine, modeName, rank,
+  BY_USER_TEXT, DEFAULTS, INTENT, LEVELS, ROUTABLE, TEACH_DEADLINE_MS, USAGE, USER_ORIGINS, asLevel, decideTurn, effectiveSettings, groundingProblem, hasUltrathink, higher, indicatorLine, modeName, rank,
   indicatorText, isInside, lessCautious, needsClassifier, parseCommand, parseThink, resolveUserLevel, settingsFrom, skipReason, statsText,
   statusText, subagentPlan, subagentWould, turnLogLine, writesStateDir,
 } from './policy'
@@ -43,7 +44,7 @@ import type { Period, Row } from './report'
 import {
   activity as renewActivity, approve as renewApprove, carriedTail, carryNow, devir, handoffInfo, karar, lastAnswerAsked, lastAnswerListed,
   autoLoadNow, openJobs, onPrompt as renewPrompt, pickupNow, renewalOf, saveEffort, savingNow, sessionEnd as renewSessionEnd, sessionStart as renewSessionStart, setTail,
-  statusLines as renewalStatus, takeFramePrefix, toolCall as renewToolCall, turnEnd as renewTurnEnd, turnStart as renewTurnStart, workRunning,
+  monitorStarted, shellStarted, statusLines as renewalStatus, takeFramePrefix, toolCall as renewToolCall, turnEnd as renewTurnEnd, turnStart as renewTurnStart, workRunning,
 } from './renew'
 import { FRAME_USER_SEP, SAVE_EFFORT, stripFrame } from './renewal'
 import {
@@ -101,7 +102,7 @@ let wouldDown = new Map<ClsType, { n: number; why: string }>()
 type ClsJob = { p: Promise<ClsResult>; result: ClsResult | null; startedAt: number }
 const classifying = new Map<string, ClsJob>()
 /** What the rules read besides the classifier, built from the prompt and the previous turn (turnInput). */
-type TurnCtx = { injection: boolean; irreversible: boolean; evidence: boolean; lowBlock: string | null; valueRef: boolean; breaker: boolean; statusRunning: boolean; pick: boolean }
+type TurnCtx = { injection: boolean; irreversible: boolean; evidence: boolean; lowBlock: string | null; valueRef: boolean; breaker: boolean; statusRunning: boolean; pick: boolean; lowBacked?: boolean }
 /** Each main turn's TurnCtx, set at turn.start and read at its first request. */
 const turnCtx = new Map<string, TurnCtx>()
 /** On: turns that ran at the user's level because the classifier missed the soft deadline; its answer is logged later. */
@@ -187,10 +188,10 @@ let carriedState: { controls: Controls; resolved: Level | null } | null = null
  * The prompt held at its first Enter: its text (memory only, never written; `box` as the prompt box took it back),
  * CVT's proposal and the level chosen so far, and what the proposal was decided from (reused by its turn).
  */
-type Held = { text: string; box: string; proposed: Level; chosen: Level; cls: ClsResult | null; tc: TurnCtx; user: Level | null; msgType: MsgType }
+type Held = { text: string; box: string; proposed: Level; chosen: Level; cls: ClsResult | null; tc: TurnCtx; user: Level | null; msgType: MsgType; late?: Promise<ClsResult> }
 let held: Held | null = null
 /** A confirmed teach prompt, from its second Enter to its turn's first request: the classifier is not run again. */
-type Taught = { proposed: Level; chosen: Level; cls: ClsResult | null; tc: TurnCtx; msgType: MsgType }
+type Taught = { proposed: Level; chosen: Level; cls: ClsResult | null; tc: TurnCtx; msgType: MsgType; late?: Promise<ClsResult>; excerpt?: string | null }
 const teaching = new Map<string, Taught>()
 const TEACH_DROP = 'cvt: teach'
 /**
@@ -377,13 +378,13 @@ async function teachLinesNow($: EngineInterface, fresh = false): Promise<TeachLi
 }
 
 /** The teach rules in force for this repository now (0.6.0; memory only: turnInput re-reads the file). */
-async function teachInForce($: EngineInterface) {
-  return teachRules(teachCache.lines, repoName, await $.clock.now())
+async function teachInForce(_$: EngineInterface): Promise<ReturnType<typeof teachRules>> {
+  return { floors: {}, caps: {}, items: [] }  // 0.8.14: none; the picks teach through the classifier (hooks/picks.ts)
 }
 
 /** The general rules in force now: the person's picks across every project (0.6.2; lessons.globalRules). */
-async function globalInForce($: EngineInterface) {
-  return globalRules(teachCache.lines, await $.clock.now())
+async function globalInForce(_$: EngineInterface): Promise<ReturnType<typeof globalRules>> {
+  return { floors: {}, caps: {}, items: [] }  // 0.8.14: none, as the teach rules
 }
 
 /**
@@ -424,11 +425,16 @@ async function logLesson($: EngineInterface, ts: string, fields: Partial<LogLine
   }, undefined)
 }
 
+/** 0.8.14: how many of this project's picks serve as the classifier's examples. */
+async function picksLine($: EngineInterface): Promise<string> {
+  const lines = await teachLinesNow($, true), now = await $.clock.now()
+  const n = lines.filter(l => l.project === repoName && l.excerpt && now - (Date.parse(l.ts) || 0) <= 60 * 86_400_000).length
+  return `Picks kept as examples for similar messages: ${n} in this project (last 60 days).`
+}
+
 async function lessonsNow($: EngineInterface): Promise<string> {
   const lines = await lessonLines($, true)
-  const teach = teachText(teachRules(await teachLinesNow($, true), repoName, await $.clock.now()).items)
-  const general = globalText(globalRules(teachCache.lines, await $.clock.now()).items)
-  return [lessonsText(lines, repoName, await $.clock.now(), (await settingsNow($)).lessonsFrozen), ...teach, ...general].join('\n')
+  return [lessonsText(lines, repoName, await $.clock.now(), (await settingsNow($)).lessonsFrozen), await picksLine($)].join('\n')
 }
 
 /**
@@ -650,9 +656,7 @@ async function reportNow($: EngineInterface, period: Period): Promise<string> {
   const report = renderReport(computeReport(d.rows, d.ledger, d.labels, period, d.events, (await settingsNow($)).renewalStartEstimate))
   // 0.5.0: the down lessons in force for this project (the automatic ones show no toast; here they are seen).
   const down = downText(activeDownLessons(await lessonLines($, true), repoName, await $.clock.now()))
-  // 0.6.0: the teach rules in force too.
-  const teach = teachText(teachRules(await teachLinesNow($, true), repoName, await $.clock.now()).items)
-  const more = [...down, ...teach, ...globalText(globalRules(teachCache.lines, await $.clock.now()).items)]
+  const more = [...down, await picksLine($)]
   return more.length ? `${report}\n\n${more.join('\n')}` : report
 }
 
@@ -821,9 +825,11 @@ async function decisionArgs($: EngineInterface, a: {
     feedback: fb === 'feedback' || fb === 'think', feedbackIfCorrection: fb === 'think',
     injection: tc?.injection ?? false, irreversible: tc?.irreversible ?? false, evidence: tc?.evidence ?? false,
     lowBlock: tc?.lowBlock ?? null, valueRef: tc?.valueRef ?? true, breaker: tc?.breaker ?? false, statusRunning: tc?.statusRunning ?? false,
-    // 0.6.0: the teach rules merged in, frozen lessons or not (lessons.mergeTeach); every safety floor still applies after them.
-    // 0.6.2: the general rules (the person's picks across projects) under the project's own.
-    ...mergeGlobal(mergeTeach(lessonFloors(await lessonsInForce($)), lessonCaps(await downInForce($)), await teachInForce($)), await globalInForce($)),
+    lowBacked: tc?.lowBacked ?? false,
+    // 0.8.14 (the author): the picks teach through the classifier (similar messages as examples, hooks/picks.ts), not as
+    // per-type floors and caps any more (0.6.0 teach rules, 0.6.2 general rules); the lessons still apply, and every
+    // safety floor after them.
+    ...mergeTeach(lessonFloors(await lessonsInForce($)), lessonCaps(await downInForce($)), { floors: {}, caps: {} }),
   }
   return { settings: a.s, session: a.session, pin: a.pin, skip: a.skip, flags: a.flags, carry: a.skip === null ? carryNow() : undefined, ack, ctx }
 }
@@ -852,11 +858,14 @@ async function turnInput($: EngineInterface, message: string, ack: AckClass | nu
     fixed: s.fixedLevel !== 'user', pin: c.pin !== null, ack,
     prevLevel: keptLevel(lastRouted()), prevOffer: lastAnswerAsked(), breaker: open,
   })
+  // 0.8.14: the person's own picks for the most similar earlier messages, for the classifier and the low guard
+  const picks = similarPicks(teachCache.lines, repoName, message, nowMs)
+  tc.lowBacked = lowBacked(picks)
   if (!needed) return { tc, input: null }
   await lessonLines($)
   // CVT's measurements of the previous routed turn of this session (none after a renewal: that turn was the old session's).
   const state: CvtState | null = lastTail && lastState ? { ...lastState, asked: lastAnswerAsked(), bgJobs: openJobs() } : null
-  return { tc, input: { message, prevUser, prev, afterRenewal: carry !== undefined, lessons: lessonHints(await lessonsInForce($)), state } }
+  return { tc, input: { message, prevUser, prev, afterRenewal: carry !== undefined, lessons: lessonHints(await lessonsInForce($)), state, ...(picks.length ? { picks } : {}) } }
 }
 
 /** The held prompt as the band and the status line show it, and its hint painted dim after its text (0.6.0). */
@@ -970,7 +979,7 @@ async function teachSubmit($: EngineInterface, e: { text: string; attachments?: 
   // held prompt would lose them: unanswered, it goes at the session's own level, as where no box can hold it
   const attached = (e.attachments?.length ?? 0) > 0
   if (before && sameText(before.text, e.text)) {
-    p.teach = { proposed: before.proposed, chosen: before.chosen, cls: before.cls, tc: before.tc, msgType: before.msgType }
+    p.teach = { proposed: before.proposed, chosen: before.chosen, cls: before.cls, tc: before.tc, msgType: before.msgType, late: before.late, excerpt: excerptOf(p.full || before.text) }
     return 'pass'
   }
   const nowMs = await $.clock.now()
@@ -989,17 +998,22 @@ async function teachSubmit($: EngineInterface, e: { text: string; attachments?: 
   const filled = attached ? { isFilled: false } : await $.prompt.fill({ text: '', mode: 'append' })
   const composer = filled.isFilled
   let cls: ClsResult | undefined
+  let late: Promise<ClsResult> | undefined
   if (input) {
-    const job = classify($, input, s, signal)
+    const deadline = Math.max(s.timeoutMs, TEACH_DEADLINE_MS)  // 0.8.13: MANUAL waits up to 5 s
+    // 0.8.13: its own signal, not the submit hook's: that one ends with the hold, and a late answer was cut with it
+    // (none was ever kept); the call still ends at the classifier's hard timeout
+    const job = classify($, input, s, new AbortController().signal)
     job.then(r => {
-      $.clock.now().then(now => noteResult(r, s.timeoutMs, now), () => undefined)
+      $.clock.now().then(now => noteResult(r, deadline, now), () => undefined)
     }, () => undefined)
-    cls = await withTimeout($, job, s.timeoutMs, lateResult(s.timeoutMs))
+    cls = await withTimeout($, job, deadline, lateResult(deadline))
+    if (cls.kind === 'late') late = job  // 0.8.13: its type still reaches teach.jsonl when it comes
   }
-  const plan = decideTurn({ ...args, classified: cls })
+  const plan = decideTurn({ ...args, classified: cls, manual: true })  // 0.8.17: MANUAL's proposal
   const proposed = plan.would ?? plan.user ?? 'high'
   const box = (filled as { text?: string }).text || e.text
-  const h: Held = { text: e.text, box, proposed, chosen: proposed, cls: cls ?? null, tc, user: plan.user, msgType: p.msgType }
+  const h: Held = { text: e.text, box, proposed, chosen: proposed, cls: cls ?? null, tc, user: plan.user, msgType: p.msgType, late }
   // With no prompt box the proposal is logged only once it was answered: a session nobody is in (a hook's `claude -p`)
   // then leaves no `teach` line, which is how the app tells a person's session from such a one.
   const logProposed = () => teachLog($, 'proposed', h, { excerpt: excerpt(p.full, 200), cls_kind: cls?.kind ?? null, classify_ms: cls?.ms ?? null, cls_cost_usd: cls?.costUsd ?? null, rules: plan.rules })
@@ -1009,7 +1023,7 @@ async function teachSubmit($: EngineInterface, e: { text: string; attachments?: 
   if (picked) {
     if (!composer) await logProposed()
     if (picked !== proposed) await teachLog($, 'chosen', { ...h, chosen: picked })
-    p.teach = { proposed, chosen: picked, cls: h.cls, tc, msgType: p.msgType }
+    p.teach = { proposed, chosen: picked, cls: h.cls, tc, msgType: p.msgType, late: h.late, excerpt: excerptOf(p.full || e.text) }
     return 'pass'
   }
   // 0.8.2: nobody answered and there is no box to hold the message in (the host's card was dismissed, or nobody is
@@ -1079,9 +1093,10 @@ async function firstMainRequest<E extends { turnId: string; model: string; effor
   const teach = taught && plan.would !== null ? { proposed: taught.proposed, chosen: taught.chosen } : null
   const proposalRules = plan.rules  // the rules behind the proposal, before the pick replaces them (teach.jsonl, 0.6.2)
   if (teach) {
-    // 0.6.2 (Quorum): two safety floors hold over the pick: after a failed turn, and for irreversible work, at least high.
-    // The pick itself is still what teach.jsonl learns from.
-    const hard = args.ctx.prev?.failed === true || args.ctx.irreversible || cls?.type === 'irreversible'
+    // 0.6.2 (Quorum): a safety floor holds over the pick: after a failed turn, at least high. 0.8.17 (the author): the
+    // irreversible floor no longer overrides the person's own pick (it sent high over 19 medium/low picks in a row);
+    // AUTO keeps it. The pick itself is still what teach.jsonl learns from.
+    const hard = args.ctx.prev?.failed === true
     const sent = hard ? higher(teach.chosen, 'high') : teach.chosen
     plan = { ...plan, would: sent, send: sent, reason: 'teach', rules: sent === teach.chosen ? ['teach'] : ['teach', 'teach-floor'], wouldRaise: null }
   }
@@ -1095,15 +1110,22 @@ async function firstMainRequest<E extends { turnId: string; model: string; effor
   await refreshStatus($)
   // 0.6.0: a confirmed teach turn is kept (no text) and may make or change a rule.
   if (teach && taught && teach.chosen !== 'max') {
-    await safely($, 'teach keep', async () => {
+    const keep = (c: ClsResult | null | undefined) => safely($, 'teach keep', async () => {
       const line: TeachLine = {
-        v: 1, ts: iso(await $.clock.now()), session: await $.session.id(), project: repoName, cls_type: cls?.type ?? null, msg_type: taught.msgType, ...teach,
-        turnId: e.turnId, cls_level_raw: cls?.level ?? null, rules: proposalRules, rubric_version: RUBRIC_VERSION,
+        v: 1, ts: iso(await $.clock.now()), session: await $.session.id(), project: repoName, cls_type: c?.type ?? null, msg_type: taught.msgType, ...teach,
+        turnId: e.turnId, cls_level_raw: c?.level ?? null, rules: proposalRules, rubric_version: RUBRIC_VERSION,
+        ...(taught.excerpt ? { excerpt: taught.excerpt } : {}),
       }
       if (await appendState($, 'teach.jsonl', line)) teachCache.lines = [...teachCache.lines, line]
       await teachRulesChanged($)
       await refreshMemory($)
     }, undefined)
+    // 0.8.13 (the author): a proposal made past the deadline (no type) waits, off the turn's path, for the classifier's answer:
+    // the pick is kept with its type, so it teaches (before, 89 of 99 untyped picks were late answers lost)
+    if (cls?.kind === 'late' && taught.late) {
+      const lateP = taught.late
+      void withTimeout($, lateP, CLS_HARD_TIMEOUT_MS, null).then(r => keep(r && r.type ? r : cls), () => keep(cls))
+    } else await keep(cls)
   }
   return plan.send !== undefined && plan.send !== e.effort ? { ...e, effort: plan.send } : e
 }
@@ -1696,6 +1718,14 @@ export const register: Register = (on, options) => {
         const sent = asLevel(out.effort ?? '')
         if (sent && out.effort !== e.effort) await update($, turnsAtom, t => (t.current?.turnId === e.turnId ? { ...t, current: { ...t.current, sent } } : t))
       }
+      // 0.8.20 (the author): the level the turn starts at, as it goes out: the app's and a host's gears turn to it now, with
+      // the model starting, not when the turn line comes at the end (AUTO turned the gears after the work)
+      if (e.agentId === undefined) await safely($, 'start line', async () => {
+        const sent = asLevel(out.effort ?? '')
+        const cur = (await read($, turnsAtom)).current
+        if (!sent || !cur || cur.turnId !== e.turnId || (await settingsNow($)).mode === 'off') return
+        await appendLog($, { v: 2, ts: iso(await $.clock.now()), kind: 'start', session: await $.session.id(), turnId: e.turnId, sent, would: cur.would ?? null })
+      }, undefined)
     } else if (e.agentId === undefined) {
       await safely($, 'step count', async () => {
         await update($, turnsAtom, t => (t.current?.turnId === e.turnId ? { ...t, current: { ...t.current, steps: t.current.steps + 1 } } : t))
@@ -1793,6 +1823,14 @@ export const register: Register = (on, options) => {
       report($, 'background ledger', err)
     }
     const r = await next(e)
+    // 0.8.16: a started Monitor is held open by its task id until its end notice or its expiry
+    if (String(e.tool) === 'Monitor' && !('deny' in r && r.deny !== undefined) && !('isError' in r && r.isError === true))
+      await safely($, 'monitor ledger', () => monitorStarted($, typeof r.text === 'string' ? r.text : ''), undefined)
+    // 0.8.19: a background command of the main thread is held by its task id (a subagent's own is the agent's affair,
+    // and a background agent is read from the engine's agent list)
+    const bgCall = e as unknown as { run_in_background?: unknown; timeout?: unknown; description?: unknown; command?: unknown }
+    if (String(e.tool) === 'Bash' && bgCall.run_in_background === true && e.agentId === undefined && !('deny' in r && r.deny !== undefined) && !('isError' in r && r.isError === true))
+      await safely($, 'background ledger', () => shellStarted($, bgCall, typeof r.text === 'string' ? r.text : ''), undefined)
     try {
       const run = running
       if (e.agentId === undefined && run && !OWN_TOOLS.has(String(e.tool)) && !('deny' in r && r.deny !== undefined)) {

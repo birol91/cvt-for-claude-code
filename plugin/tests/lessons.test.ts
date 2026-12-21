@@ -155,17 +155,18 @@ describe('0.6.0: teach rules (from the person\'s picks in teach mode)', () => {
 
 describe('0.6.0: hafiza.md, the readable memory', () => {
   const line = (proposed: Level, chosen: Level, type: TeachLine['cls_type'], min: number, project = P): TeachLine => ({ v: 1, ts: at(T0 + min * 60_000), session: 's', project, cls_type: type, msg_type: 'short', proposed, chosen })
-  test('its sections in order, bullets only, no message text: teach rules, lessons up and down, the acceptance rate of the last 30 days', () => {
+  test('its sections in order, bullets only, no message text: the picks kept as examples (0.8.14), lessons up and down, the acceptance rate of the last 30 days', () => {
     const lessons: LessonLine[] = [
       newLesson({ project: P, clsType: 'debug', from: 'medium', text: 'secret debug words', ts: at(T0), ttlDays: 30 })!,
       newDownLesson({ project: P, clsType: 'readonly_command', level: 'medium', by: 'user', ts: at(T0) }),
     ]
-    const teach = [line('medium', 'xhigh', 'routine_change', 1), line('medium', 'xhigh', 'routine_change', 2), line('high', 'high', 'design', 3), line('low', 'low', 'design', 4, 'other#2')]
+    const teach = [{ ...line('medium', 'xhigh', 'routine_change', 1), excerpt: 'rename parse_args' }, line('medium', 'xhigh', 'routine_change', 2), line('high', 'high', 'design', 3), line('low', 'low', 'design', 4, 'other#2')]
     const text = memoryText(lessons, teach, T0 + DAY)
     const heads = text.split('\n').filter(l => l.startsWith('#'))
-    expect(heads).toEqual(['# CVT memory', '## General rules (all projects)', '## Rules learned from your picks', '## Lessons (up / down)', '## Last 30 days: share of accepted proposals'])
-    expect(text.split('\n').filter(l => l.trim() && !l.startsWith('#')).every(l => l.startsWith('- '))).toBe(true)
-    expect(text).toContain(`- ${P} · routine_change (routine change): at least xhigh (2 picks)`)
+    expect(heads).toEqual(['# CVT memory', '## Your picks as examples', '## Lessons (up / down)', '## Last 30 days: share of accepted proposals'])
+    expect(text.split('\n').filter(l => l.trim() && !l.startsWith('#') && !l.startsWith('(')).every(l => l.startsWith('- '))).toBe(true)
+    expect(text).toContain(`- ${P}: 1 picks kept as examples (last 60 days)`)
+    expect(text).not.toContain('rename parse_args')
     expect(text).toContain(`- ${P} · debug (debugging): at least high (up lesson`)
     expect(text).toContain(`- ${P} · readonly_command (read-only command): at most medium (down lesson`)
     expect(text).toContain('- total: 2/4 accepted (50%)')
@@ -175,7 +176,7 @@ describe('0.6.0: hafiza.md, the readable memory', () => {
   })
   test('empty: each section says so', () => {
     const text = memoryText([], [], T0)
-    expect(text.split('\n').filter(l => l === '- none')).toHaveLength(4)
+    expect(text.split('\n').filter(l => l === '- none')).toHaveLength(3)
   })
 })
 
@@ -227,10 +228,9 @@ describe('0.6.2: general rules (from the person\'s corrections across projects)'
       globalCaps: { readonly_command: 'low' },
     })
   })
-  test('hafiza.md lists the general rules', () => {
+  test('0.8.14: hafiza.md no longer lists general rules (the picks teach through the classifier)', () => {
     const md = memoryText([], downs(12), NOW)
-    expect(md).toContain('## General rules (all projects)')
-    expect(md).toContain('readonly_command')
-    expect(md).toContain('at most low, lowers Haiku\'s choice by one level at most (12 corrections, in 2 projects')
+    expect(md).not.toContain('## General rules (all projects)')
+    expect(md).toContain('## Your picks as examples')
   })
 })

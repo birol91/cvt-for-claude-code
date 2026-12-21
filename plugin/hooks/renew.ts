@@ -96,9 +96,20 @@ const fresh = () => ({
 
 /** Everything about the running session; `bg`, the clock and the timer outlive a /clear. */
 let rs = fresh()
-let bg = { open: 0, unknown: false }
-/** A background agent's result handed back to the session (0.8.6). */
-const HAND_BACK = /^\s*<agent-message\b[^>]*>\s*\[Subagent hand-back\]/
+// 0.8.16: `monitors` maps a Monitor's task id to its expiry (ms); the session is untracked (`unknown`) only after a cron,
+// a scheduled wakeup or a Monitor whose start CVT could not read
+// 0.8.19 (seen live, 2026-12-18: "4 background job(s) still running" with none running): `shells` maps a main-thread
+// background command's task id to its expiry and name. The plain counter before it drifted: it counted subagents' own
+// background commands and background agents, was lowered by any notice (twice for a stopped job, not at all for a notice
+// read inside a running turn) and never expired. Background agents are not counted here: the engine's agent list says
+// whether one runs (agentsBusy).
+let bg = { unknown: false, monitors: new Map<string, number>(), shells: new Map<string, { until: number; at: number; what: string }>() }
+/** When the person was last told of background commands not seen to end; a second /cvt renew within SHELL_OVERRIDE_MS passes. */
+let shellAsk = 0
+const SHELL_OVERRIDE_MS = 120_000
+/** A background command's own limit when the call names none (the engine's default, 30 min) and the margin after it. */
+const SHELL_DEFAULT_MS = 1_800_000
+const SHELL_MARGIN_MS = 60_000
 let lastActivity = 0
 let lastUser = 0
 let lastTick = 0
@@ -204,7 +215,8 @@ export async function sessionStart($: EngineInterface): Promise<boolean> {
     return true
   }
   rs = fresh()
-  bg = { open: 0, unknown: false }
+  bg = { unknown: false, monitors: new Map(), shells: new Map() }
+  shellAsk = 0
   turnRunning = ticking = pinging = false
   preparing = 0
   counts = null
@@ -272,10 +284,14 @@ export async function onPrompt($: EngineInterface, e: { text?: string; turnId?: 
   const now = await $.clock.now()
   const kind = e.origin?.kind ?? ''
   if (kind === 'sdk') sdk = true
-  if (kind === 'task-notification') bg.open = Math.max(0, bg.open - 1)
-  // 0.8.6: a background agent comes back as a meta prompt `<agent-message from="…">[Subagent hand-back] …`, not as a
-  // task notification; uncounted, its job stayed open and no renewal was offered again (an SDK host app, 2026-12-05)
-  else if (HAND_BACK.test(e.text ?? '')) bg.open = Math.max(0, bg.open - 1)
+  if (kind === 'task-notification') {
+    // 0.8.16: a Monitor's notice names its task: an event (no <status>) closes nothing, its end notice closes the Monitor
+    const text = e.text ?? ''
+    const id = /<task-id>([\w-]+)<\/task-id>/.exec(text)?.[1]
+    // 0.8.19: an end notice (it carries a <status>) closes the command of that id, once; a notice of another task
+    // (a subagent's, an agent's) closes nothing
+    if (id !== undefined && /<status>/.test(text)) { bg.monitors.delete(id); bg.shells.delete(id) }
+  }
   if (kind === 'scheduled-trigger') bg.unknown = true
   if (!isUserOrigin(e.origin) || e.isMeta) return {}
   lastActivity = lastUser = now
@@ -400,10 +416,51 @@ export async function activity($: EngineInterface): Promise<void> {
 /** tool.call: CVT's own ledger of background work, the only "idle" evidence it has (T14). */
 export function toolCall(e: { tool: unknown; agentId?: string; run_in_background?: unknown }): void {
   const tool = String(e.tool)
-  if (e.run_in_background === true) bg.open++
-  if (tool === 'Monitor' || tool === 'CronCreate' || tool === 'ScheduleWakeup') bg.unknown = true
-  if (tool === 'KillShell' || tool === 'KillBash' || tool === 'TaskStop') bg.open = Math.max(0, bg.open - 1)
+  if (tool === 'CronCreate' || tool === 'ScheduleWakeup') bg.unknown = true  // a Monitor: monitorStarted, from its result
+  if (tool === 'KillShell' || tool === 'KillBash' || tool === 'TaskStop') {
+    const i = e as Record<string, unknown>
+    const id = [i.task_id, i.shell_id, i.bash_id].find(x => typeof x === 'string')
+    if (typeof id === 'string') { bg.shells.delete(id); bg.monitors.delete(id) }
+  }
   if (tool === 'AskUserQuestion' && e.agentId === undefined) rs.askedTool = true
+}
+
+/**
+ * 0.8.16 (the author, seen live: two Monitors at 18:35 that ended by 18:50 kept CVT from offering for the rest of the session):
+ * a Monitor's result names its task and its expiry ("Monitor started (task bclafse1v, expires in 20m …)"). CVT holds it
+ * open until its end notice or that expiry (a minute's margin); a result it cannot read still marks the session untracked.
+ */
+const MONITOR_STARTED = /Monitor started \(task ([\w-]+), expires in (\d+)\s*m/
+export async function monitorStarted($: EngineInterface, text: string): Promise<void> {
+  const m = MONITOR_STARTED.exec(text)
+  if (m === null) { bg.unknown = true; return }
+  bg.monitors.set(m[1], (await $.clock.now()) + (Number(m[2]) + 1) * 60_000)
+}
+
+/**
+ * 0.8.19: a main-thread background command started (Bash `run_in_background`): its result names the task
+ * ("Command running in background with ID: b1…"). It stays open until its end notice, a stop of that id, or its own
+ * time limit plus a margin; with an unreadable result it is still held, under a name of CVT's own, until that limit.
+ */
+let unnamed = 0
+export async function shellStarted($: EngineInterface, e: { timeout?: unknown; description?: unknown; command?: unknown }, text: string): Promise<void> {
+  const now = await $.clock.now()
+  const id = /running in background with ID: ([\w-]+)/.exec(text)?.[1] ?? `?${++unnamed}`
+  const limit = typeof e.timeout === 'number' && e.timeout > 0 ? e.timeout : SHELL_DEFAULT_MS
+  const what = String(typeof e.description === 'string' && e.description ? e.description : e.command ?? '').replace(/\s+/g, ' ').slice(0, 60)
+  bg.shells.set(id, { until: now + limit + SHELL_MARGIN_MS, at: now, what })
+}
+
+/** The background commands still open at `now` (the expired ones dropped). */
+function openShells(now: number): number {
+  for (const [id, s] of bg.shells) if (now >= s.until) bg.shells.delete(id)
+  return bg.shells.size
+}
+
+/** An untracked background job: a cron, a wakeup, an unreadable Monitor, or a Monitor not yet ended nor expired. */
+function untracked(now: number): boolean {
+  for (const [id, until] of bg.monitors) if (now >= until) bg.monitors.delete(id)
+  return bg.unknown || bg.monitors.size > 0
 }
 
 /** register.tsx: the last turn's tail and user message as the classifier saw them (masked), for the next carry. */
@@ -424,13 +481,13 @@ export function carryNow(): ReturnType<typeof R.carryFor> {
 export const renewalOf = (): string | null => rs.from?.id ?? null
 
 /** Background jobs CVT saw start and not end (`run_in_background`), for the classifier's state line. */
-export const openJobs = (): number => bg.open
+export const openJobs = (): number => bg.shells.size
 
 /** The "süren iş" flag: the last turn showed red signals or asked again (the handoff note's deterministic field). */
 const ongoing = (): boolean => (rs.last?.red ?? 0) > 0 || rs.last?.askedAgain != null
 
 /** Evidence of running work for a status question: an open or untracked background job, or the ongoing flag (0.4.2). */
-export const workRunning = (): boolean => bg.open > 0 || bg.unknown || ongoing()
+export const workRunning = (): boolean => bg.shells.size > 0 || bg.unknown || bg.monitors.size > 0 || ongoing()
 
 /** The last main turn's answer ended with a question or an offer to the person (a starting ack then gets their level). */
 export const lastAnswerAsked = (): boolean => rs.last !== null && (rs.last.askedTool || R.endsWithQuestion(rs.last.answer))
@@ -529,14 +586,42 @@ function agentsBusy($: EngineInterface): Promise<boolean | null> {
   return safely($, 'agents', async () => (await $.agent.list()).some(a => !['completed', 'failed', 'killed'].includes(a.status)), null)
 }
 
-/** Why a switch may not run now (a subagent, background work CVT cannot follow), or null. */
-async function busy($: EngineInterface): Promise<string | null> {
-  if (bg.unknown) return 'CVT: this session has a background job I cannot track (Monitor, cron or a scheduled wakeup); clearing could cut it off. No renewal in this session.'
-  if (bg.open > 0) return `CVT: ${bg.open} background job(s) still running; clearing could cut them off. Run /cvt renew again when they finish.`
+/**
+ * Why a switch may not run now (a subagent, background work CVT cannot follow), or null. 0.8.15 (the author): the person's
+ * own approval (`mine`) goes past work CVT cannot follow (a Monitor, a cron, a wakeup, which may long be over): it
+ * renews with a warning; CVT's own offers still wait.
+ */
+async function busy($: EngineInterface, mine = false): Promise<string | null> {
+  const now = await $.clock.now()
+  if (untracked(now) && !mine) return 'CVT: this session has a background job I cannot track (Monitor, cron or a scheduled wakeup); clearing could cut it off. No renewal in this session.'
+  // 0.8.19: CVT may have missed a command's end notice. The person is told which commands it means; asked again within
+  // two minutes, it renews (with a warning). CVT's own offers wait until the commands end or reach their time limit.
+  if (openShells(now) > 0 && !(mine && now - shellAsk <= SHELL_OVERRIDE_MS)) {
+    if (mine) shellAsk = now
+    const list = [...bg.shells.values()].slice(0, 3).map(s => `"${s.what}" (started ${Math.max(1, Math.round((now - s.at) / 60_000))} min ago)`).join(', ')
+    return `CVT: ${bg.shells.size} background command(s) I have not seen end: ${list}. Clearing would cut off one that still runs.${mine ? ' If they are over, run /cvt renew again within 2 minutes to renew anyway.' : ''}`
+  }
   const agents = await agentsBusy($)
   if (agents === null) return 'CVT: I could not read the subagent state; a subagent may be running. Run /cvt renew again in a moment.'
   if (agents) return 'CVT: a subagent is running; clearing would cut it off. Run /cvt renew again when it finishes.'
   return null
+}
+
+/**
+ * 0.8.16: a session resumed in a new process (a host restarted it) has had no turn end here, so its context reads 0 though
+ * the conversation is long; the person's /cvt renew then takes the engine's own count, when its Messages row shows a
+ * conversation. 0 when the engine does not answer.
+ */
+async function resumedContext($: EngineInterface): Promise<number> {
+  type B = { totalTokens?: number; categories?: { name: string; tokens: number }[] }
+  try {
+    const call = $.session.usage({ breakdown: 'summary' } as never) as Promise<{ context?: { breakdown?: B } } | undefined>
+    const b = (await withTimeout($, call, 3000, undefined))?.context?.breakdown
+    const messages = b?.categories?.find(c => c.name === 'Messages')?.tokens ?? 0
+    return messages > 0 && typeof b?.totalTokens === 'number' ? b.totalTokens : 0
+  } catch {
+    return 0
+  }
 }
 
 /** /cvt devir, a typed "devir" over an offer, the band's button: approve the prepared note, or prepare it and switch. */
@@ -548,9 +633,12 @@ export async function approve($: EngineInterface, by: string, level?: Level): Pr
   const phase = rs.machine.phase
   if (phase === 'switching' || phase === 'approved' || phase === 'saving') return 'CVT: the switch is already under way.'
   if (phase === 'done' || rs.pickupHold) return 'CVT: this session was just renewed; send a message first before another renewal (pickup_hold).'
+  if (rs.context === 0) rs.context = await resumedContext($)
   if (rs.context === 0) return 'CVT: nothing to renew (no turn has ended in this session yet).'
-  const why = await busy($)
+  const why = await busy($, true)
   if (why) return why
+  const stale = bg.shells.size ? `CVT: renewing with ${bg.shells.size} background command(s) not seen to end, because you asked; one still running would be cut off.\n` : ''
+  const warn = stale + (untracked(await $.clock.now()) ? 'CVT: a Monitor, cron or scheduled wakeup started in this session may still run; renewing because you asked, the clear may cut it off.\n' : '')
   // 0.8.7: the save turn's level: named, else asked in MANUAL (high when unanswered), else high
   rs.saveLevel = level ?? (s.renewalSave && s.teach ? await askSaveLevel($) : null)
   const now = await $.clock.now()
@@ -559,17 +647,17 @@ export async function approve($: EngineInterface, by: string, level?: Level): Pr
   if (action === 'switch') {
     scheduleSwitch($)
     await view($)
-    return `CVT: renewal approved; the switch is starting (context ${R.kTok(rs.context)}). The old session comes back with /resume ${rs.note?.oldSession ?? ''}.`
+    return `${warn}CVT: renewal approved; the switch is starting (context ${R.kTok(rs.context)}). The old session comes back with /resume ${rs.note?.oldSession ?? ''}.`
   }
   if (action === 'prepare') {
     const gen = begin(now)
     $.clock.after(10, () => void prepareDetached($, gen))
     await saveEarly($, s)
     await view($)
-    return 'CVT: preparing the handoff note (~15–30 s); the switch happens by itself when it is ready. If you send a message meanwhile, the switch is cancelled and the message runs in this session.'
+    return `${warn}CVT: preparing the handoff note (~15–30 s); the switch happens by itself when it is ready. If you send a message meanwhile, the switch is cancelled and the message runs in this session.`
   }
   await saveEarly($, s)
-  return 'CVT: preparing the handoff note; the switch happens by itself when it is ready.'
+  return `${warn}CVT: preparing the handoff note; the switch happens by itself when it is ready.`
 }
 
 /**
@@ -812,6 +900,9 @@ async function doSwitch($: EngineInterface) {
     return
   }
   const newSession = await $.session.id()
+  bg.unknown = false  // 0.8.15: the new session has seen no Monitor, cron or wakeup of its own yet
+  bg.monitors.clear()
+  bg.shells.clear()  // 0.8.19: nor a background command
   const chainDepth = (rs.from?.chainDepth ?? 0) + 1
   const carry: R.Carry = {
     v: 1, renewalId: note.renewalId, oldSession: note.oldSession, newSession, level: typeof rs.lastLevel === 'string' ? rs.lastLevel : null,
@@ -902,7 +993,7 @@ export async function tick($: EngineInterface): Promise<void> {
     }
     const base = {
       renewal: renewalMode(s), cvtOff: s.mode === 'off', threshold: s.renewalThreshold, phase: rs.machine.phase, pickupHold: rs.pickupHold,
-      now, lastActivity, context: rs.context, turnRunning, bgOpen: bg.open, bgUnknown: bg.unknown, boundary: R.taskBoundary(rs.last),
+      now, lastActivity, context: rs.context, turnRunning, bgOpen: openShells(now), bgUnknown: untracked(now), boundary: R.taskBoundary(rs.last),
       renewalsToday: 0, chainDepth: rs.from?.chainDepth ?? 0, start: rs.from?.start ?? null, prepRetryAt: rs.prepRetryAt,
       nextOfferAt: rs.nextOfferAt,
       cold: R.cacheCheck({ now, lastWrite: rs.warm.lastWrite, ttl: rs.warm.ttl, sleptAt: rs.warm.sleptAt }),
@@ -985,7 +1076,7 @@ export function statusLines(s: Settings): string {
   const mode = renewalMode(s)
   const lines = [
     `Renewal: ${mode}${mode !== s.renewal ? ` (SDK session; setting ${s.renewal}, renewalSdk off)` : ''}; threshold ${R.kTok(s.renewalThreshold)}; context ${R.kTok(rs.context)}; next offer from ${R.kTok(floor)}; phase ${m.phase}${note ? ` (note ~${R.kTok(note.tokens)} tokens${rs.noteStale ? ', stale' : ''})` : ''}`,
-    `  standing permission: ${s.renewalStanding ? (s.renewal === 'on' ? 'yes' : 'yes (honored only in renewal: on)') : 'no'}; pickup_hold: ${rs.pickupHold ? 'yes' : 'no'}; background jobs: ${bg.open}${bg.unknown ? ' + untracked (Monitor/cron)' : ''}; decisions: ${rs.decisions.length}; standing instructions: ${rs.standing.length}`,
+    `  standing permission: ${s.renewalStanding ? (s.renewal === 'on' ? 'yes' : 'yes (honored only in renewal: on)') : 'no'}; pickup_hold: ${rs.pickupHold ? 'yes' : 'no'}; background jobs: ${bg.shells.size}${bg.unknown || bg.monitors.size ? ' + untracked (Monitor/cron)' : ''}; decisions: ${rs.decisions.length}; standing instructions: ${rs.standing.length}`,
   ]
   if (rs.from) lines.push(`  this session came from renewal ${rs.from.id} (old session ${rs.from.oldSession}; ${R.kTok(rs.from.before)} → ${rs.from.start === null ? '…' : R.kTok(rs.from.start)})`)
   lines.push(`Keep-warm: ${s.keepWarm}${s.keepWarm5m ? ' (5 min too)' : ''}; last write TTL ${rs.warm.ttl ?? 'unknown'}; pings ${rs.warm.pings}`)

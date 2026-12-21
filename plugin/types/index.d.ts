@@ -217,6 +217,9 @@ export type TeachLine = {
   /** 0.6.2 (Quorum), for a later look at what the pick corrected: the turn, the classifier's own label (before the
    * rules), the rules that made the proposal, the rubric. Absent before 0.6.2. */
   turnId?: string; cls_level_raw?: Level | null; rules?: string[]; rubric_version?: string
+  /** 0.8.14: the message's first words, masked, at most 200 characters (this machine only): the classifier's example
+   * for similar messages (hooks/picks.ts). Absent before 0.8.14 or when the message held a level instruction. */
+  excerpt?: string
 }
 
 /** Counts of the deterministic struggle signals seen in one turn's tool results (no text, ever). */

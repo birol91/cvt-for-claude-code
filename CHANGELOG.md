@@ -3,6 +3,65 @@
 What changed in each published version of the plugin. The version in force is the one in
 `plugin/.claude-plugin/plugin.json`.
 
+## 0.8.20 (2026-12-19)
+
+- A `start` line goes into the log as a turn's first request goes out, with the level sent (and, in MANUAL, the one
+  CVT would have picked). The app's gears turn to it while the model starts; in AUTO they used to turn only once the
+  turn had ended. The `turn` line at the end is unchanged.
+
+## 0.8.19 (2026-12-18)
+
+- Background commands are held by their task id instead of a counter. The counter drifted (a sub-agent's own
+  background commands and background agents counted, a stopped job came off twice), so `/cvt renew` could be refused
+  with "background job(s) still running" when none was. Now only the main session's background Bash commands are
+  held; each closes on its own end notice, a TaskStop/KillShell on its id, or its timeout (30 minutes if none) plus a
+  minute. Background agents are read from the engine's own agent list.
+- Your own `/cvt renew` names the commands CVT has not seen end; a second `/cvt renew` within two minutes renews anyway,
+  with a warning. CVT's own offers still wait for them.
+
+## 0.8.18 (2026-12-17)
+
+- The state-folder guard no longer reads a here-document's body as shell commands: a Python line `mv = a / 2` fed to
+  `python3 - <<'EOF'` was read as `mv /` and refused. The body is still read as commands when a shell may run it
+  (`bash <<EOF`, `… | sh`, `source`, `.`, `eval`), and the state folder's name is still looked for in the whole text.
+
+## 0.8.17 (2026-12-15)
+
+- MANUAL's proposal is no longer pushed up to your own level by rules: the low whitelist and low guards, the level
+  carried over a renewal and its first-turns floor, and the follow-up to an offer now raise a proposal to medium at
+  most. The irreversible-work floor no longer raises MANUAL's proposal or overrides your explicit pick. The floors after
+  a failed turn, an injection and feedback stay; AUTO is unchanged and keeps the irreversible floor in code.
+- Rubric r7: the classifier rates irreversible work by the work itself.
+- Measured on the author's own MANUAL picks: agreement between CVT's proposal and the pick rose from 67.6 % (550
+  picks under 0.8.14) to 79.3 % (502 picks under 0.8.17); CVT proposed below the pick in 3.2 %.
+
+## 0.8.16 (2026-12-13)
+
+- Monitor tools are tracked by task id and cleared when they end or expire, so renewal offers come back after a
+  Monitor; a Monitor's interim notices no longer close other background jobs.
+- `/cvt renew` after a host restarts the session in a new process uses the engine's own context count instead of
+  saying "nothing to renew".
+
+## 0.8.15 (2026-12-10)
+
+- Your explicit approval (`/cvt renew`, the handoff, the band's button) goes past work CVT cannot follow (Monitor,
+  CronCreate, ScheduleWakeup), with a warning. CVT's own offers still wait.
+
+## 0.8.14 (2026-12-10)
+
+- Your MANUAL picks teach the classifier by example: each pick is stored with a masked excerpt of the message
+  (at most 200 characters, secrets masked, channel marks and level instructions removed) in `teach.jsonl`. For a new
+  message the five most similar picks (60 days, word overlap, other projects weighted lower) go to the classifier as
+  data (`<user_picks>`, rubric r6).
+- When at least two similar messages were picked low, low may be proposed outside the low whitelist; the review and
+  long/code guards and every safety floor stay. The per-type threshold rules are off.
+
+## 0.8.13 (2026-12-10)
+
+- The classifier's soft time limit is 5 s in MANUAL (the question waits for you anyway) and 3 s in AUTO (was 2 s). A
+  late answer is no longer lost: the pick waits for it and is logged with its type. Before, about a quarter of the
+  picks were logged without a type.
+
 ## 0.8.12 (2026-12-08)
 
 - A save turn ("save to your own notes first", `renewalSave`) that takes longer than 30 seconds no longer makes the

@@ -107,6 +107,7 @@
       g.setCtx(ctx || 0);  // no new turn line: the session-start load, or a running turn's context
     }
     lastCtx = ctx;
+    renderStart(state);
     renderTeach(state);
     lastState = state; motion();
 
@@ -120,6 +121,17 @@
       lastEvent = evKey;
     }
     first = false;
+  }
+
+  // plugin 0.8.20: a turn's level as it goes out (its start line): the gears turn to it while the model starts
+  let lastStart = null;
+  function renderStart(state) {
+    const p = state.start;
+    if (!p) return;
+    const level = lvl(p.sent), key = `${p.ts}|${level}`;
+    if (key === lastStart) return;
+    lastStart = key;
+    g.setActive(level, p.would || null); g.rotateTo(level, { work: false });
   }
 
   // MANUAL (plugin 0.6.0): a proposal waits for the second Enter; the gears show it before the turn goes.
