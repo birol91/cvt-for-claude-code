@@ -13,9 +13,13 @@ Not affiliated with Anthropic. A personal project, shared as it is.
 - **One decision per message.** Before your message reaches the model, a small classifier (Haiku) reads it together
   with the end of the previous turn and proposes a level. The level holds for the whole turn.
 - **MANUAL by default.** At your Enter, CVT asks in Claude Code's own question dialog at which level the message should
-  go: `low`, `medium`, `high` or `xhigh`, its pick first; the arrow keys move, Enter sends. CVT never proposes `max`. Your corrections add up to rules (twice upward on a kind of message makes a floor).
+  go: `low`, `medium`, `high` or `xhigh`, its pick first; the arrow keys move, Enter sends. CVT never proposes `max`. Your corrections teach it (see below).
+- **It learns from your corrections.** Every proposal you change becomes an example. Once there are ten such choices of
+  `medium` and of `high`, Haiku reads each message three times at once, twice with your examples beside it, and the level two
+  readings share stands. MANUAL and AUTO work the same way. `/cvt learn <file>` adds levels you decided on reflection.
 - **AUTO when you ask for it.** One Enter; CVT sends its level by itself. Only you can turn this on.
-- **Cautious downward, free upward.** Unsure, failed or timed out: your own level. After a failed turn or for
+- **Cautious downward, free upward.** Failed or timed out: your own level. Unsure: the higher level for debugging, design,
+  analysis and multi-file work, `medium` for the rest. After a failed turn or for
   irreversible work: at least `high`. Never `max` by itself, never `xhigh` by itself.
 - **Context renewal.** Past a threshold (250k by default) and at a task boundary, CVT offers to move to a fresh
   session with a handoff note. It switches only when you approve (`/cvt renew`, or `/cvt renew high` to also pick the
@@ -88,9 +92,9 @@ So: a clear saving, and no proof yet that quality is kept. Use MANUAL.
 
 ## Getting good results
 
-- **Start in MANUAL and stay there for the first day or two.** Every time you change CVT's pick it remembers: two
-  corrections upward on a kind of message make a floor, three downward (on two days) a cap. Its proposals then fit
-  the way you work.
+- **Start in MANUAL and stay there for the first day or two.** Every time you change CVT's pick it remembers the
+  message as an example (a masked excerpt, on your machine; similar ones go to Haiku with your next messages). Only a change
+  teaches reliably; a plain Enter counts for little.
 - **Move to AUTO after that**, for the projects where its proposals have been right for you. AUTO after such a
   learning period is how CVT is meant to be used; we have not measured it yet.
 

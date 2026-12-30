@@ -224,12 +224,18 @@ describe('the decision rules, in priority order', () => {
   test('5a. a late answer (past the soft deadline) runs the user level', () => {
     expect(decide({ session: 'xhigh', classified: { kind: 'late', type: null, ctx: false, correction: false, reason: 'late', ms: 3000, costUsd: null } })).toMatchObject({ send: 'xhigh', reason: 'error-fallback' })
   })
-  test('5. the classifier: error and timeout → the user level; belirsiz → the higher, never below the user; else the label', () => {
+  test('5. the classifier: error and timeout → the user level; belirsiz → the higher for deep work, medium for the rest (0.8.23); else the label', () => {
     expect(decide({ classified: { kind: 'error', type: null, ctx: false, correction: false, reason: 'call:api-error', ms: 10, costUsd: null } })).toMatchObject({ send: 'high', reason: 'error-fallback' })
     expect(decide({ session: 'xhigh', classified: { kind: 'timeout', type: null, ctx: false, correction: false, reason: 'timeout', ms: 3000, costUsd: null } })).toMatchObject({ send: 'xhigh', reason: 'error-fallback' })
     expect(decide({ classified: ok('medium', 'debug', { kind: 'belirsiz' }) })).toMatchObject({ send: 'high', reason: 'belirsiz' })
     expect(decide({ classified: ok('xhigh', 'design', { kind: 'belirsiz' }) }).send).toBe('high')
-    expect(decide({ classified: { kind: 'belirsiz', type: 'belirsiz', ctx: false, correction: false, reason: '', ms: 1, costUsd: null } })).toMatchObject({ send: 'high', reason: 'belirsiz' })
+    const unsure = (type: ClsResult['type']): ClsResult => ({ kind: 'belirsiz', type, ctx: false, correction: false, reason: '', ms: 1, costUsd: null })
+    for (const t of ['debug', 'design', 'analysis', 'multi_file'] as const) expect(decide({ classified: unsure(t) })).toMatchObject({ send: 'high', reason: 'belirsiz' })
+    for (const t of ['belirsiz', 'recall', 'routine_change', 'readonly_command', 'other'] as const) expect(decide({ classified: unsure(t) })).toMatchObject({ send: 'medium', reason: 'belirsiz' })
+    expect(decide({ classified: ok('high', 'routine_change', { kind: 'belirsiz' }) })).toMatchObject({ send: 'medium', reason: 'belirsiz' })
+    // the safety floors still lift it: a failed turn before it, irreversible work
+    expect(decide({ classified: unsure('belirsiz'), ctx: ctx({ prev: prevAt('medium', { failed: true }) }) })).toMatchObject({ send: 'high', rules: ['failed'] })
+    expect(decide({ classified: unsure('irreversible') })).toMatchObject({ send: 'high', rules: ['irreversible'] })
     expect(decide({ classified: ok('medium', 'routine_change') })).toMatchObject({ send: 'medium', reason: 'classifier', rules: [] })
     expect(decide({ classified: ok('xhigh', 'design') })).toMatchObject({ send: 'high', rules: ['xhigh-cap'] })
   })
@@ -323,7 +329,7 @@ describe('personal lessons', () => {
   test('per project; one feedback lives 7 days; a refresh (repeat or failure) makes only that lesson 30; forget removes; the version changes', () => {
     const a = newLesson({ project: 'p', clsType: 'debug', from: 'low', text: 'a', ts: at(0) })!
     const other = newLesson({ project: 'q', clsType: 'debug', from: 'medium', text: 'b', ts: at(0) })!
-    expect(a).toMatchObject({ ttl_days: 7, rubric_version: 'r7' })
+    expect(a).toMatchObject({ ttl_days: 7, rubric_version: 'r12' })
     const lines: LessonLine[] = [a, other]
     expect(activeLessons(lines, 'p', T0 + 6 * 86_400_000).map(l => l.id)).toEqual([a.id])
     expect(activeLessons(lines, 'p', T0 + 8 * 86_400_000)).toEqual([])

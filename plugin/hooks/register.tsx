@@ -18,14 +18,15 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type {
-  AutoDownLine, ClsResult, ClsType, Controls, LabelLine, LedgerLine, LessonLine, Level, LogLine, MsgType, RenewalView, Settings, SettingsOverrides, TeachLine, TurnRecord, Turns, TurnUsage,
+  AutoDownLine, ClsResult, ClsType, Controls, LabelLine, LedgerLine, LessonLine, Level, LogLine, MsgType, RenewalView, Settings, SettingsOverrides, JudgedLine, TeachLine, TurnRecord, Turns, TurnUsage,
 } from '../types'
 import { CLS_HARD_TIMEOUT_MS, classify, lateResult } from './classifier'
+import { classifyVote, votingSet } from './vote'
 import { excerptOf, lowBacked, similarPicks } from './picks'
 import {
   AUTO_DOWN, DOWN_BY_USER, LESSON_DAYS, LESSON_DAYS_SHORT, activeDownLessons, activeLessons, autoDownDue, autoDownType, downText, downType, isDownwardFeedback, learnedNote,
   lessonCaps, lessonFloors, lessonHints, lessonsText, lessonsVersion, memoryText, mergeTeach, newDownLesson, newLesson, refreshOf, teachRules, validAutoLine, validLessonLine,
-  validTeachLine, globalRules,
+  validJudgedLine, validTeachLine, globalRules,
 } from './lessons'
 import type { DownLesson } from './lessons'
 import {
@@ -198,19 +199,22 @@ const TEACH_DROP = 'cvt: teach'
  * What the person typed. A host may put blocks of its own before it in the prompt's text: the VS Code panel sends
  * `<browser_instruction>…</browser_instruction>` and then the message (seen live, 2026-12-05: the classifier read the
  * block, an ack was not recognised, and the held prompt came back into the box with the block in front). Leading
- * `<tag>…</tag>` blocks are left out; a text that is nothing but such blocks stays as it is.
+ * `<tag>…</tag>` blocks are left out; a text that is nothing but such blocks stays as it is. 0.8.24: a host app's own note
+ * lines (`⟦App⟧ …`) too: the classifier read the note with the question, and the pick was remembered under the note's words.
  */
 export const typedPart = (text: string): string => {
   let t = text
   for (let m = LEAD_BLOCK.exec(t); m; m = LEAD_BLOCK.exec(t)) t = t.slice(m[0].length)
   return t.trim() ? t : text
 }
-const LEAD_BLOCK = /^\s*<([a-z][\w-]*)>[\s\S]*?<\/\1>\s*/
+const LEAD_BLOCK = /^\s*(?:<([a-z][\w-]*)>[\s\S]*?<\/\1>|⟦[^⟧\n]{1,40}⟧[^\n]*\n)\s*/
 
 const sameText = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
 /** teach.jsonl as last read (re-read at most every LESSONS_REREAD_MS, as the lessons), and the rules last seen in force
  * for this repository (`type` → `floor:high`), so a rule that appears or goes is logged once. */
 let teachCache: { at: number; lines: TeachLine[] } = { at: Number.NEGATIVE_INFINITY, lines: [] }
+/** judged.jsonl, read with teach.jsonl (0.9.0). */
+let judgedLines: JudgedLine[] = []
 let teachSeen: Map<string, string> | null = null
 /** The lessons and teach lines hafiza.md was last written from (counts): it is rewritten only when they change. */
 let memoryMark = ''
@@ -372,6 +376,7 @@ async function teachLinesNow($: EngineInterface, fresh = false): Promise<TeachLi
   const now = await $.clock.now()
   if (fresh || now - teachCache.at >= LESSONS_REREAD_MS) {
     const lines = await safely($, 'teach read', () => readState<unknown>($, 'teach.jsonl'), null)
+    judgedLines = (await safely($, 'judged read', () => readState<unknown>($, 'judged.jsonl'), [])).map(validJudgedLine).filter((l): l is JudgedLine => l !== null)
     if (lines) teachCache = { at: now, lines: lines.map(validTeachLine).filter((l): l is TeachLine => l !== null) }
   }
   return teachCache.lines
@@ -429,7 +434,36 @@ async function logLesson($: EngineInterface, ts: string, fields: Partial<LogLine
 async function picksLine($: EngineInterface): Promise<string> {
   const lines = await teachLinesNow($, true), now = await $.clock.now()
   const n = lines.filter(l => l.project === repoName && l.excerpt && now - (Date.parse(l.ts) || 0) <= 60 * 86_400_000).length
-  return `Picks kept as examples for similar messages: ${n} in this project (last 60 days).`
+  const vote = votingSet(lines, judgedLines) ? `on (${judgedLines.length} considered answers)` : 'not yet: too few changed proposals'
+  return `Picks kept as examples for similar messages: ${n} in this project (last 60 days). Three readings and a vote: ${vote}.`
+}
+
+/**
+ * 0.9.0, /cvt learn <file>: the person's considered levels for earlier messages, one JSON line each ({"text", "level"}), kept in
+ * judged.jsonl; the vote's second reading shows them to the classifier. A text already kept is replaced by nothing: it is skipped.
+ */
+async function learnFile($: EngineInterface, given: string): Promise<string> {
+  const path = given.replace(/^~(?=\/)/, (await $.env.get('HOME')) ?? '~')
+  const text = path.startsWith('/') && (await $.fs.exists(path).catch(() => false)) ? await $.fs.read(path) : null
+  if (text === null) return `CVT: no file at ${path} (give its full path).`
+  await teachLinesNow($, true)
+  const known = new Set(judgedLines.map(j => j.text))
+  const ts = iso(await $.clock.now())
+  let added = 0, skipped = 0
+  for (const raw of text.split('\n').filter(l => l.trim())) {
+    let line: JudgedLine | null = null
+    try {
+      const x = JSON.parse(raw) as { text?: unknown; level?: unknown }
+      line = validJudgedLine({ v: 1, ts, text: x.text, level: x.level })
+    } catch {
+      // not a record
+    }
+    if (!line || known.has(line.text) || !(await appendState($, 'judged.jsonl', line))) { skipped++; continue }
+    known.add(line.text)
+    judgedLines = [...judgedLines, line]
+    added++
+  }
+  return `CVT learned ${added} of your answers${skipped ? ` (${skipped} skipped: known already or not readable)` : ''}; ${judgedLines.length} in all. They are used from the next message on.`
 }
 
 async function lessonsNow($: EngineInterface): Promise<string> {
@@ -628,6 +662,8 @@ async function runCommand($: EngineInterface, args: string, origin: string): Pro
     case 'karar': return karar($, cmd.text, byUser)
     case 'renewal': return applyChange($, { renewal: cmd.mode }, `/cvt (${origin})`, byUser)
     case 'lessons': return lessonsNow($)
+    // 0.9.0: what the vote learns from is the person's own: no command of a model or a host adds to it
+    case 'learn': return byUser ? learnFile($, cmd.path) : 'CVT refused: only your own /cvt learn adds your answers.'
     case 'forget': return byUser ? forgetLesson($, cmd.id, `/cvt (${origin})`) : 'CVT refused: only your own /cvt unut forgets a lesson.'
     // 0.6.0: teach mode either way hands the decision to the person; no less cautious change.
     case 'teach': return applyChange($, { teach: cmd.on }, `/cvt (${origin})`, byUser)
@@ -840,7 +876,7 @@ async function decisionArgs($: EngineInterface, a: {
  * classifier is not needed (a pin, the fixed rule, an ack decided by its own rule, the breaker open). Shared by
  * turn.start and teach mode's proposal at the first Enter (0.6.0).
  */
-async function turnInput($: EngineInterface, message: string, ack: AckClass | null, s: Settings, nowMs: number): Promise<{ tc: TurnCtx; input: ClsInput | null }> {
+async function turnInput($: EngineInterface, message: string, ack: AckClass | null, s: Settings, nowMs: number, manual = false): Promise<{ tc: TurnCtx; input: ClsInput | null }> {
   await teachLinesNow($)
   const carry = carryNow()
   const carried = history.length === 0 ? carriedTail() : null
@@ -854,8 +890,9 @@ async function turnInput($: EngineInterface, message: string, ack: AckClass | nu
     statusRunning: isStatusQuestion(message) && workRunning(), pick: (lastAnswerAsked() || lastAnswerListed()) && picksOption(message, lastAnswerListed()),
   }
   const c = await read($, controlsAtom)
+  // 0.8.21: MANUAL's proposal classifies an ack too (the classifier reads the answer it follows); AUTO keeps its rule
   const needed = needsClassifier({
-    fixed: s.fixedLevel !== 'user', pin: c.pin !== null, ack,
+    fixed: s.fixedLevel !== 'user', pin: c.pin !== null, ack: manual ? null : ack,
     prevLevel: keptLevel(lastRouted()), prevOffer: lastAnswerAsked(), breaker: open,
   })
   // 0.8.14: the person's own picks for the most similar earlier messages, for the classifier and the low guard
@@ -966,7 +1003,7 @@ async function teachLog($: EngineInterface, event: 'proposed' | 'chosen', h: Hel
 
 /**
  * Teach mode at a prompt's Enter (0.6.0). The second Enter on the held text (whitespace normalised) is confirmed: `p`
- * carries the proposal to its turn. Otherwise a routable prompt of the person's (not an ack, not ultrathink; 0.8.10:
+ * carries the proposal to its turn. Otherwise a routable prompt of the person's (not ultrathink; 0.8.21: an ack too; 0.8.10:
  * one with attachments is asked about but never held, a held prompt would lose them) is held: its text goes back into the box, CVT proposes a level now (the
  * turn's own classifier input within the soft deadline, an error or a timeout giving the user's level, then decideTurn
  * as the turn's first request would decide), the level is painted dim after the text and logged. Where no box takes
@@ -974,7 +1011,8 @@ async function teachLog($: EngineInterface, event: 'proposed' | 'chosen', h: Hel
  */
 async function teachSubmit($: EngineInterface, e: { text: string; attachments?: readonly unknown[] }, p: Pending, before: Held | null, signal: AbortSignal): Promise<'hold' | 'pass'> {
   const s = await settingsNow($)
-  if (!s.teach || s.mode === 'off' || p.skip !== null || p.flags.ultrathink || p.flags.ack) return 'pass'
+  // 0.8.21 (the author): an ack is asked about too ("başla" after an offer went out at the session's level with no card)
+  if (!s.teach || s.mode === 'off' || p.skip !== null || p.flags.ultrathink) return 'pass'
   // 0.8.10 (the author): a prompt with attachments is asked about too (the dialog drops nothing); it is never held, since a
   // held prompt would lose them: unanswered, it goes at the session's own level, as where no box can hold it
   const attached = (e.attachments?.length ?? 0) > 0
@@ -983,7 +1021,7 @@ async function teachSubmit($: EngineInterface, e: { text: string; attachments?: 
     return 'pass'
   }
   const nowMs = await $.clock.now()
-  const { tc, input } = await turnInput($, p.full, p.flags.ack_class ?? null, s, nowMs)
+  const { tc, input } = await turnInput($, p.full, p.flags.ack_class ?? null, s, nowMs, true)
   const c = await read($, controlsAtom)
   const session = c.lastSession?.level ?? (await read($, turnsAtom)).resolved ?? undefined
   const prev = lastRouted()
@@ -1003,7 +1041,7 @@ async function teachSubmit($: EngineInterface, e: { text: string; attachments?: 
     const deadline = Math.max(s.timeoutMs, TEACH_DEADLINE_MS)  // 0.8.13: MANUAL waits up to 5 s
     // 0.8.13: its own signal, not the submit hook's: that one ends with the hold, and a late answer was cut with it
     // (none was ever kept); the call still ends at the classifier's hard timeout
-    const job = classify($, input, s, new AbortController().signal)
+    const job = classifyVote($, input, s, new AbortController().signal, votingSet(teachCache.lines, judgedLines), deadline)
     job.then(r => {
       $.clock.now().then(now => noteResult(r, deadline, now), () => undefined)
     }, () => undefined)
@@ -1016,7 +1054,7 @@ async function teachSubmit($: EngineInterface, e: { text: string; attachments?: 
   const h: Held = { text: e.text, box, proposed, chosen: proposed, cls: cls ?? null, tc, user: plan.user, msgType: p.msgType, late }
   // With no prompt box the proposal is logged only once it was answered: a session nobody is in (a hook's `claude -p`)
   // then leaves no `teach` line, which is how the app tells a person's session from such a one.
-  const logProposed = () => teachLog($, 'proposed', h, { excerpt: excerpt(p.full, 200), cls_kind: cls?.kind ?? null, classify_ms: cls?.ms ?? null, cls_cost_usd: cls?.costUsd ?? null, rules: plan.rules })
+  const logProposed = () => teachLog($, 'proposed', h, { excerpt: excerpt(p.full, 200), cls_kind: cls?.kind ?? null, classify_ms: cls?.ms ?? null, cls_cost_usd: cls?.costUsd ?? null, ...(cls?.votes ? { cls_votes: cls.votes } : {}), rules: plan.rules })
   if (composer) await logProposed()
   // 0.7.7: the question dialog; an answer sends the prompt now, at the level picked
   const picked = await askLevel($, proposed, signal)
@@ -1238,7 +1276,7 @@ async function finishTurn($: EngineInterface, rec: TurnRecord, run: NonNullable<
     duration_ms: e.durationMs, end: e.reason, failed, prev_failed: prev?.failed ?? false, lowered, would_lower: wouldLower,
     asked_again: askedAgain, prev_lowered: prev ? (prev.lowered ? 'sent' : prev.wouldLower ? 'would' : null) : null,
     msg_type: run?.msgType ?? 'short', renewal: { id: renewalOf(), turns_since: turnsSinceStart }, would_raise: rec.wouldRaise ?? null,
-    cls_kind: rec.cls?.kind ?? null, cls_type: rec.cls?.type ?? null, cls_reason: rec.cls?.reason ?? null, cls_cost_usd: rec.cls?.costUsd ?? null,
+    cls_kind: rec.cls?.kind ?? null, cls_type: rec.cls?.type ?? null, cls_reason: rec.cls?.reason ?? null, cls_cost_usd: rec.cls?.costUsd ?? null, ...(rec.cls?.votes ? { cls_votes: rec.cls.votes } : {}),
     rules: rec.rules ?? [], injection: rec.injection ?? false, lessons_version: lessonsVersion([...(await lessonsInForce($)), ...(await downInForce($))]),
     rubric_version: rec.cls ? RUBRIC_VERSION : 'none', ...lateInfo, ...(rec.teach ? { teach: rec.teach } : {}),
   })
@@ -1676,7 +1714,7 @@ export const register: Register = (on, options) => {
         turnCtx.set(e.turnId, tc)
         capped(turnCtx)
         if (input) {
-          const job: ClsJob = { p: classify($, input, s, next.signal), result: null, startedAt }
+          const job: ClsJob = { p: classifyVote($, input, s, next.signal, votingSet(teachCache.lines, judgedLines), s.timeoutMs), result: null, startedAt }
           const deadline = s.timeoutMs
           job.p.then(r => {
             job.result = r

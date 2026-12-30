@@ -47,7 +47,7 @@ const overlap = (a: Set<string>, b: Set<string>): number => {
 /**
  * The person's earlier picks most similar to `message`: over the last PICKS.days, this project's first (another
  * project's count PICKS.otherProject as much), at least PICKS.minScore similar, at most PICKS.k, the newest on a tie.
- * A pick without an excerpt (before 0.8.14) or of an unknown type is left out.
+ * A pick without an excerpt (before 0.8.14) or of an unknown type is left out, and one kept under a host app's note (before 0.8.24).
  */
 export function similarPicks(lines: readonly TeachLine[], project: string | null, message: string, nowMs: number): Pick[] {
   const want = words(stripMarks(message))
@@ -55,7 +55,7 @@ export function similarPicks(lines: readonly TeachLine[], project: string | null
   const scored: { p: Pick; s: number; t: number }[] = []
   for (const l of lines) {
     const t = Date.parse(l.ts) || 0
-    if (!l.excerpt || t > nowMs || nowMs - t > PICKS.days * DAY) continue
+    if (!l.excerpt || l.excerpt.startsWith('⟦') || t > nowMs || nowMs - t > PICKS.days * DAY) continue
     const s = overlap(want, words(l.excerpt)) * (l.project === project ? 1 : PICKS.otherProject)
     if (s >= PICKS.minScore) scored.push({ p: { text: l.excerpt, chosen: l.chosen, type: l.cls_type }, s, t })
   }

@@ -103,13 +103,23 @@ function prepareMarket(pluginSrc, marketDir) {
   return want;
 }
 
-/** Turns CVT on in `dir`. Resolves { ok, message, version }. */
-async function install(dir, pluginSrc, marketDir) {
+/**
+ * Turns CVT on in `dir`. Resolves { ok, message, version }. `first`: the renewal messages ({ save, load }) a copy that is
+ * handed over brings along in lib/messages.json; written only at the very first Setup on a computer and only where none
+ * is set, so a message the person changed or cleared stays as it is. This project has no such file.
+ */
+async function install(dir, pluginSrc, marketDir, first = readJson(path.join(__dirname, 'messages.json'))) {
   let version;
+  const fresh = !installed().length;
   try { version = prepareMarket(pluginSrc, marketDir); } catch (e) { return { ok: false, message: e.message }; }
   const added = await run(['plugin', 'marketplace', 'add', marketDir], dir);
   if (!added.ok) return added;
-  return { ...(await run(['plugin', 'install', ID, '--scope', 'local'], dir)), version };
+  const r = { ...(await run(['plugin', 'install', ID, '--scope', 'local'], dir)), version };
+  if (r.ok && first && fresh) {
+    const now = await messages(dir);
+    if (now && !now.save && !now.load) await setMessages(dir, first);
+  }
+  return r;
 }
 
 /** Takes CVT out of `dir`; what CVT learned (its saved data) is kept. */

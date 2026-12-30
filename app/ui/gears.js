@@ -170,15 +170,22 @@
     // `sp`: the gears turning in place (2026-12-05): the sun turns by sp, the planets and the ring follow as meshed gears,
     // and the carrier stays, so the level in use stays under the pointer
     let sp = 0;
+    // A gear that turns is a picture of its own (will-change): the screen turns the picture instead of painting every tooth
+    // again in each frame. What stands still is not touched.
+    const turn = (e, a) => { e.style.transform = `rotate(${deg(a)}deg)`; };
+    [ringGear, sunGear.spin, ...planets.map(p => p.spin)].forEach(e => { e.style.willChange = 'transform'; });
+    let drawn = null;
     function draw(tc) {
       const ts = tc * (ZS + ZR) / ZS + sp;
-      ringGear.setAttribute('transform', `rotate(${deg(R0 - sp * ZS / ZR)})`);
-      carrier.setAttribute('transform', `rotate(${deg(tc)})`);
-      sunGear.spin.setAttribute('transform', `rotate(${deg(ts)})`);
+      turn(ringGear, R0 - sp * ZS / ZR);
+      turn(sunGear.spin, ts);
+      const moved = tc !== drawn;
+      drawn = tc;
+      if (moved) carrier.setAttribute('transform', `rotate(${deg(tc)})`);
       planets.forEach((p, i) => {
         const f = PHI[i] + tc, tp = P0[i] + tc - (ts - tc) * ZS / ZP;
-        p.g.setAttribute('transform', `translate(${(A * Math.cos(f)).toFixed(2)} ${(A * Math.sin(f)).toFixed(2)})`);
-        p.spin.setAttribute('transform', `rotate(${deg(tp).toFixed(2)})`);
+        if (moved) p.g.setAttribute('transform', `translate(${(A * Math.cos(f)).toFixed(2)} ${(A * Math.sin(f)).toFixed(2)})`);
+        turn(p.spin, tp);
       });
     }
     const animate = (dur, step) => new Promise(res => {
@@ -190,10 +197,13 @@
       };
       requestAnimationFrame(frame);
     });
-    (function satLoop() {
-      if (satOn && satSpin) { satAngle += 2.2; satSpin.setAttribute('transform', `rotate(${satAngle})`); }
+    let satRuns = false;  // one loop, and only while a sub-agent is shown
+    function satLoop() {
+      satRuns = satOn && !!satSpin;
+      if (!satRuns) return;
+      satAngle += 2.2; satSpin.setAttribute('transform', `rotate(${satAngle})`);
       requestAnimationFrame(satLoop);
-    })();
+    }
 
     const idx = level => LEVELS.findIndex(l => l.key === level);
     // Turn the carrier until the level's planet sits under the pointer; then one full working turn.
@@ -275,29 +285,41 @@
     function showSubagent(label) {
       if (!satLabel) return;
       satLabel.textContent = label; sat.style.opacity = 1; satOn = true;
+      if (!satRuns) satLoop();
       clearTimeout(showSubagent.t);
       showSubagent.t = setTimeout(() => { sat.style.opacity = 0; satOn = false; }, 6000);
     }
     jumpTo('high'); setActive('high'); setThreshold(200000);
     /**
      * Motion between moves (2026-12-05): 'working' turns the gears in place like a spinner while a message is asked or
-     * runs, 'idle' turns them slowly and fades the drawing, 'still' stops them. A big context makes them heavier.
+     * runs, 'idle' turns them slowly and fades the drawing, 'rest' is idle standing still, 'still' stops them. A big context makes them heavier.
      */
-    const RATE = { working: 0.9, idle: 0.07, still: 0 };
-    let motion = 'still', lastFrame = 0;
+    const RATE = { still: 0, rest: 0, idle: 0.07, working: 0.9 };
+    // One loop, whatever the switches between working and idle (2026-12-28: each switch used to add another one, so the load
+    // grew with every message), and no more frames than the motion needs instead of the screen's own rate.
+    // Each frame is timed from the screen update of the last one, so they come evenly: a clock of its own drifts against the
+    // screen's, and a frame then comes one update early and the next one late (2026-12-29: the gears seemed to catch).
+    // A host with loops of its own gives its nextFrame (opts), so all of them change in one screen update.
+    const FPS = { working: 30, idle: 8 };  // idle turns so slowly that a frame moves it less than a pixel
+    let motion = 'still', lastFrame = 0, spins = false;
+    const nextFrame = opts.nextFrame || ((ms, draw, from) => {
+      // asked for early and passed on until the wanted update: after a pause Chromium skips one, at 60 Hz the very one needed
+      const turn = now => (now < from + ms - 4 ? requestAnimationFrame(turn) : draw(now));
+      setTimeout(() => requestAnimationFrame(turn), from + ms - 10 - performance.now());
+    });
     svg.style.transition = 'opacity .8s ease';
     const idleOpacity = String(opts.idleOpacity ?? 0.42);  // the app does not fade (1, 2026-12-05); a host app may keep 0.42
     function setMotion(m) {
       const next = RATE[m] === undefined ? 'still' : m;
-      svg.style.opacity = next === 'idle' ? idleOpacity : '1';
+      svg.style.opacity = next === 'idle' || next === 'rest' ? idleOpacity : '1';
       if (next === motion) return;
-      motion = next; lastFrame = 0;
-      if (RATE[motion]) requestAnimationFrame(spinFrame);
+      motion = next;
+      if (RATE[motion] && !spins) { spins = true; lastFrame = 0; requestAnimationFrame(spinFrame); }
     }
     function spinFrame(now) {
-      if (!RATE[motion]) { sweep.setAttribute('opacity', 0); sweepK = 0; return; }
+      if (!RATE[motion]) { spins = false; sweep.setAttribute('opacity', 0); sweepK = 0; return; }
       if (lastFrame) {
-        const dt = Math.min(0.1, (now - lastFrame) / 1000);
+        const dt = Math.min(0.2, (now - lastFrame) / 1000);
         sp += RATE[motion] * dt / load(); draw(theta);
         // the sweep eases to full while working and out (with its pace) when idle, over ~0.8 s like the fade
         sweepK += ((motion === 'working' ? 1 : 0) - sweepK) * Math.min(1, dt / 0.27);
@@ -306,7 +328,7 @@
         sweep.setAttribute('opacity', sweepK.toFixed(3));
       }
       lastFrame = now;
-      requestAnimationFrame(spinFrame);
+      nextFrame(1000 / FPS[motion], spinFrame, now);
     }
     return { rotateTo, jumpTo, setActive, setCtx, setThreshold, setSession, pulse, showSubagent, setMotion, LEVELS };
   }

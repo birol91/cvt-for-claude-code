@@ -37,15 +37,16 @@ export const lateResult = (deadlineMs: number): ClsResult => ({ kind: 'late', ty
 /**
  * Classifies one message. CLS_HARD_TIMEOUT_MS bounds the call itself (it resolves `timeout` then); a caller in `on`
  * waits only until the soft deadline. The rubric is marked for the prompt cache (read back within 5 minutes).
+ * `reading`: another system prompt and message (0.9.0, hooks/vote.ts).
  */
-export async function classify($: EngineInterface, input: ClsInput, settings: Settings, signal: AbortSignal): Promise<ClsResult> {
+export async function classify($: EngineInterface, input: ClsInput, settings: Settings, signal: AbortSignal, reading?: { system: string; prompt: string }): Promise<ClsResult> {
   const t0 = await $.clock.now()
   try {
     const r = await $.model.complete(
       {
         model: settings.classifierModel,
-        system: [{ text: systemPrompt(), cache: true }],
-        prompt: buildPrompt(input),
+        system: [{ text: reading?.system ?? systemPrompt(), cache: true }],
+        prompt: reading?.prompt ?? buildPrompt(input),
         effort: settings.classifierEffort === 'max' ? 'high' : settings.classifierEffort,
         maxTokens: CLS_MAX_TOKENS,
         timeoutMs: Math.max(CLS_HARD_TIMEOUT_MS, settings.timeoutMs),

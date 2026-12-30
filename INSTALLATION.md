@@ -69,7 +69,7 @@ Reopen the session. `/cvt` lists the commands, `/cvt status` says what it is doi
 | CVT proposes, you confirm (default) | `/cvt manual`, or **MANUAL** in the app |
 | CVT sends its level by itself | `/cvt auto`, or **AUTO** in the app |
 | CVT does nothing | `/cvt off`, or ⚙ → **OFF** in the app |
-| Another context size for the renewal offer | ⚙ → **Context** in the app (100k … 1M; 200k by default) |
+| Another context size for the renewal offer | ⚙ → **Context** in the app (250k … 1M; 250k by default) |
 | See what it did | `/cvt report`, `/cvt explain` |
 
 The buttons at the top of the app set the mode. To keep CVT out of one project: ⚙ → **OFF** beside that project.

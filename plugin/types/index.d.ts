@@ -172,6 +172,8 @@ export type ClsResult = {
   ms: number | null
   /** What the call cost, list price (null when unknown). */
   costUsd: number | null
+  /** 0.9.0: the level (or the failure) of each reading that had come when the vote closed (hooks/vote.ts). */
+  votes?: string[]
 }
 
 /**
@@ -221,6 +223,9 @@ export type TeachLine = {
    * for similar messages (hooks/picks.ts). Absent before 0.8.14 or when the message held a level instruction. */
   excerpt?: string
 }
+
+/** 0.9.0: a level the person gave an earlier message on reflection (`/cvt learn`; judged.jsonl, this machine only). */
+export type JudgedLine = { v: 1; ts: string; text: string; level: 'low' | 'medium' | 'high' | 'xhigh' }
 
 /** Counts of the deterministic struggle signals seen in one turn's tool results (no text, ever). */
 export type Struggle = {
@@ -305,6 +310,7 @@ export type LogLine = {
   /** The classifier's type (closed list), separate from the length-based `msg_type`. */
   cls_type?: ClsType | null
   cls_reason?: string | null
+  cls_votes?: string[]
   cls_cost_usd?: number | null
   /** The rules that moved the level after the label (whitelist, irreversible, failed, one-down, lesson, …). */
   rules?: string[]

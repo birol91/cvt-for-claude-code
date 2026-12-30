@@ -10,7 +10,7 @@
 // writes one after AUTO_DOWN.turns clean turns of a type that ran below the user's level (30 days). A cap takes the
 // classifier's label's place; every safety floor still applies after it (policy.decideTurn). Upward feedback or a
 // correction on the type removes its down lessons; a failed turn removes an automatic one and blocks the type.
-import type { AutoDownLine, ClsType, Level, LessonLine, TeachLine } from '../types'
+import type { AutoDownLine, ClsType, JudgedLine, Level, LessonLine, TeachLine } from '../types'
 import { BY_USER_TEXT, LEVELS, ROUTABLE, rank } from './policy'
 import { CLS_TYPES, JUDGMENT_TYPES, RUBRIC_VERSION, sanitizeLessonText } from './rubric'
 import type { LessonHint } from './rubric'
@@ -232,6 +232,15 @@ export function downText(down: readonly DownLesson[]): string[] {
 /** Teach rules, every constant in one place: the window read, and the overrides the same way that make a rule. */
 export const TEACH_RULE = { days: 30, overrides: 2, downOverrides: 3, downDays: 2 } as const
 export type TeachRule = { cls_type: ClsType; kind: 'floor' | 'cap'; level: Level; n: number }
+
+/** One line of judged.jsonl (0.9.0) checked, its text masked again; null when it is none. */
+export function validJudgedLine(x: unknown): JudgedLine | null {
+  if (!x || typeof x !== 'object') return null
+  const l = x as Record<string, unknown>
+  const text = typeof l.text === 'string' ? sanitizeLessonText(l.text) : null
+  if (l.v !== 1 || !isTs(l.ts) || !text || !(ROUTABLE as readonly unknown[]).includes(l.level)) return null
+  return { v: 1, ts: l.ts as string, text, level: l.level as JudgedLine['level'] }
+}
 
 /** One line of teach.jsonl checked against the schema, its fields only (a text, were one there, is dropped), or null. */
 export function validTeachLine(x: unknown): TeachLine | null {

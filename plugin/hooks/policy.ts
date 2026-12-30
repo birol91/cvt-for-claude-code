@@ -1,7 +1,7 @@
 // CVT policy: pure decisions, no `$`, no I/O. register.ts wires them to events.
 import type { ClsResult, ClsType, Controls, Level, LogLine, Mode, Pin, RenewalMode, Settings, SettingsOverrides, SkipReason, TurnRecord } from '../types'
 import { asPeriod } from './report'
-import { JUDGMENT_TYPES, LOW_TYPES, RUBRIC_VERSION as RUBRIC } from './rubric'
+import { DEEP_TYPES, JUDGMENT_TYPES, LOW_TYPES, RUBRIC_VERSION as RUBRIC } from './rubric'
 import type { Period } from './report'
 import { EDIT_TOOLS, pathOf, testTr } from './signals'
 
@@ -30,13 +30,15 @@ export const higher = (a: Level, b: Level): Level => (rank(a) >= rank(b) ? a : b
  * The classifier's soft deadline in `on`, ms (the `timeoutMs` default): past it the turn runs at the user's level and the
  * late answer is only logged. From the 0.4.1 live measurement through `$.model.complete` (38 answers, short and
  * realistic-size inputs: p50 666 ms, p90 806 ms, max 1930 ms; research/phase6/results/latency_6b*.json): p90 plus a
- * margin that covers the observed tail.
+ * margin that covers the observed tail. 0.8.23: 3 s → 4 s, and the same number in plugin.json: its default stayed at 2 s when
+ * 0.8.13 raised this one, and an option's default wins, so AUTO went on giving up at 2 s (27–28 Dec: 28 of 127 messages ran at
+ * the user's high while the answer came at 2.0–3.3 s).
  */
-export const SOFT_DEADLINE_MS = 3000
+export const SOFT_DEADLINE_MS = 4000
 /**
  * 0.8.13 (the author): MANUAL's soft deadline, ms. The question dialog waits for the person anyway, so the proposal may take
  * longer: with 2 s a quarter of the messages (91 of 372, 2026-12-05–10) went out untyped and taught nothing. AUTO keeps
- * SOFT_DEADLINE_MS (3 s, was 2 s), where waiting is the answer's own delay.
+ * SOFT_DEADLINE_MS, where waiting is the answer's own delay.
  */
 export const TEACH_DEADLINE_MS = 5000
 
@@ -291,8 +293,8 @@ const up = (l: Level, n = 1): Level => ROUTABLE[Math.min(ROUTABLE.length - 1, Ma
  *    never below the user's;
  * 4. acks: a continue ack keeps the previous level; after an answer that asked a question or made an offer, every
  *    ack gets at least the user's level (a starting one exactly that);
- * 5. the classifier: error, timeout or late → the user's level; belirsiz or two labels → the higher one, floored at
- *    the user's; else the label, capped by a down lesson on its type (0.5.0). (The interim `fixedLevel`, when set,
+ * 5. the classifier: error, timeout or late → the user's level; belirsiz or two labels → for deep work (DEEP_TYPES) the
+ *    higher one, floored at the user's, for anything else medium (0.8.23); else the label, capped by a down lesson on its type (0.5.0). (The interim `fixedLevel`, when set,
  *    stands in for steps 4–6 as before Phase 6.)
  * 6. then, upward only: the low whitelist and the low guard (short, no error line or code block, no failed previous
  *    turn, no open-ended root, a value read's reference in the data), the injection guard, the irreversible floor
@@ -326,7 +328,8 @@ export function decideTurn(args: {
    * proposal to the person's own level (the low whitelist and low guard turned back, the carried level after a renewal,
    * an ack or a pick after an offer) lift it to medium at most, and the irreversible floor does not lift it: on 527 picks
    * those raised CVT to high where the author chose medium or low (19 irreversible, 29 low/medium labels). The failed-turn,
-   * injection and feedback floors stay; AUTO (no `manual`) is unchanged.
+   * injection and feedback floors stay; AUTO (no `manual`) is unchanged. 0.8.21: an ack is classified like any message
+   * there (its own rules, the previous level or the user's, do not decide the proposal); after an offer, at least medium.
    */
   manual?: boolean
 }): TurnPlan {
@@ -381,16 +384,21 @@ export function decideTurn(args: {
       would = up1
       rules.push('classifier-up')
     }
-  } else if (args.ack?.cls === 'continue' && args.ack.prev) [would, reason] = [args.ack.prevOffer ? higher(args.ack.prev, user) : args.ack.prev, 'ack']
+  } else if (!manual && args.ack?.cls === 'continue' && args.ack.prev) [would, reason] = [args.ack.prevOffer ? higher(args.ack.prev, user) : args.ack.prev, 'ack']
   else if (fixed) {
     [would, reason] = [settings.fixedLevel as Level, 'fixed-rule']
     routed = false
-  } else if (args.ack?.cls === 'start' && args.ack.prevOffer) [would, reason] = [user, 'user-level']
+  } else if (!manual && args.ack?.cls === 'start' && args.ack.prevOffer) [would, reason] = [user, 'user-level']
   else if (!cls) {
     [would, reason] = [user, ctx.breaker ? 'error-fallback' : 'user-level']
     if (ctx.breaker) rules.push('breaker')
   }
-  else if (cls.kind === 'belirsiz') [would, reason] = [cls.level ? higher(label(cls.level), user) : user, 'belirsiz']
+  else if (cls.kind === 'belirsiz') {
+    // 0.8.23 (the author): high is for deep thinking, understanding, code and problems. Unsure about such work: the higher side, as
+    // before; unsure about anything else (attachments only, "ölç", a short question): medium. The floors below still lift it.
+    const deep = cls.type !== null && DEEP_TYPES.includes(cls.type)
+    ;[would, reason] = [!deep ? 'medium' : cls.level ? higher(label(cls.level), user) : user, 'belirsiz']
+  }
   else if (cls.kind !== 'ok' || !cls.level) [would, reason] = [user, 'error-fallback']
   else {
     [would, reason] = [label(cls.level), 'classifier']
@@ -869,13 +877,14 @@ export type Command =
   | { kind: 'export'; format: 'csv' | 'json'; period: Period }
   | { kind: 'devir'; action: 'approve' | 'standing' | 'revoke' | 'decline' | 'status'; level?: Level }
   | { kind: 'karar'; text: string }
+  | { kind: 'learn'; path: string }
   | { kind: 'renewal'; mode: RenewalMode }
   | { kind: 'lessons' }
   | { kind: 'forget'; id: string }
   | { kind: 'teach'; on: boolean }
   | { kind: 'help'; error?: string }
 
-export const USAGE = 'Usage: /cvt [status | manual | auto | on | off | pin <low|medium|high|xhigh> | unpin | report [today|week|month|project|session] | explain [1-20] | label <low|medium|high|xhigh> | export <csv|json> [today|week|month|project|session] | renew [low|medium|high|xhigh|always|off|no|status] | decision [text] | renewal <off|suggest|on> | lessons | forget <lesson id> | teach <on|off>]'
+export const USAGE = 'Usage: /cvt [status | manual | auto | on | off | pin <low|medium|high|xhigh> | unpin | report [today|week|month|project|session] | explain [1-20] | label <low|medium|high|xhigh> | export <csv|json> [today|week|month|project|session] | renew [low|medium|high|xhigh|always|off|no|status] | decision [text] | renewal <off|suggest|on> | lessons | learn <file> | forget <lesson id> | teach <on|off>]'
 
 const DEVIR: Record<string, 'approve' | 'standing' | 'revoke' | 'decline' | 'status'> = {
   '': 'approve', hep: 'standing', always: 'standing', off: 'revoke', kapat: 'revoke', hayır: 'decline', hayir: 'decline', no: 'decline',
@@ -889,6 +898,9 @@ export function parseCommand(args: string): Command {
   // A decision keeps the person's own words and case.
   const k = /^\s*(karar|decision)(?:\s+([\s\S]*))?$/i.exec(args)
   if (k) return { kind: 'karar', text: (k[2] ?? '').trim() }
+  // 0.9.0: so does a path
+  const f = /^\s*(?:learn|öğren)\s+(\S[\s\S]*?)\s*$/i.exec(args)
+  if (f) return { kind: 'learn', path: f[1] }
   const [word = '', arg, ...rest] = args.trim().toLowerCase().split(/\s+/)
   if (word === 'devir' || word === 'renew') {
     // 0.8.7: `renew <level>` approves and names the save turn's level (renewalSave)

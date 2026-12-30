@@ -136,8 +136,8 @@ export function appendLog($: EngineInterface, line: LogLine): Promise<boolean> {
 }
 
 /** CVT's append-only state files (`autodown.jsonl`: 0.5.0, automatic down learning; `profile.jsonl`: 0.5.1;
- * `teach.jsonl`: 0.6.0, teach mode). */
-type StateFile = 'ledger.jsonl' | 'labels.jsonl' | 'lessons.jsonl' | 'autodown.jsonl' | 'profile.jsonl' | 'teach.jsonl'
+ * `teach.jsonl`: 0.6.0, teach mode; `judged.jsonl`: 0.9.0, `/cvt learn`). */
+type StateFile = 'ledger.jsonl' | 'labels.jsonl' | 'lessons.jsonl' | 'autodown.jsonl' | 'profile.jsonl' | 'teach.jsonl' | 'judged.jsonl'
 
 export function appendState($: EngineInterface, file: StateFile, line: unknown): Promise<boolean> {
   return appendLine($, async () => `${await stateDir($)}/${file}`, line)

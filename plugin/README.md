@@ -7,7 +7,7 @@ model, and holds that level for every request of the turn. The session's model n
 kept. `max` is never chosen automatically.
 
 A small classifier (Haiku 5.5 at `low` effort) reads each message with the previous turn and names its type and
-level; fixed safety rules then decide (never below your level when unsure, at least `high` after a failure or for
+level; fixed safety rules then decide (your level when Haiku fails, the higher one when it is unsure about deep work, at least `high` after a failure or for
 irreversible work, at most one level down in ongoing work, `low` only for a few kinds of message, and `xhigh` only
 from you or after a failed turn: the classifier's own `xhigh` runs as `high`, since it cost 1.3–4.7x for the same
 result in the Phase 8 task set). The default mode is
@@ -46,6 +46,8 @@ brings the old session back. During breaks it keeps the prompt cache warm. Both 
   A session at `max` is never touched.
 - **`!düşün` / `!think`** at the start of a message runs that turn at least `high`. The marker is
   removed from the text the model sees.
+- **Acknowledgements** in MANUAL (0.8.21) are asked about like any other message: CVT classifies them with the answer
+  they follow and proposes a level (after a question or an offer, at least `medium`); the rules below are AUTO's.
 - **Acknowledgements** come in two classes (logged in `flags.ack_class`). Continue / thanks ("tamam", "devam et",
   "teşekkürler", "ok", "lgtm" …) keep the previous turn's level (not a level a pin set). Starting ones ("yap",
   "başla", "hadi", "onayla", "go ahead", "do it" …) after an answer that asked or offered something get your own
@@ -68,7 +70,7 @@ brings the old session back. During breaks it keeps the prompt cache warm. Both 
 - **Once per message, before it reaches the model.** At the turn's start CVT calls the classifier
   (`classifierModel`, default `claude-haiku-5-5`, at `classifierEffort` `low`) through the session's own client
   (`$.model.complete`; its rubric is marked for the prompt cache). In `on` the turn's first request waits for it until
-  the soft deadline `timeoutMs` (2 s; measured live through `$.model.complete`: median ~0.67 s, p90 ~0.8 s, slowest ~1.9 s of 38), counted from the turn's start; past it the turn runs at your own
+  the soft deadline `timeoutMs` (4 s; measured live in December 2026: median ~1 s, one answer in five after 2 s, slowest 3.3 s), counted from the turn's start; past it the turn runs at your own
   level and the late answer is still logged (`cls_kind: late`, with the level it would have given). The call itself
   may run 15 s. A late answer that comes after the turn's end is logged on its own `cls` line. A **circuit breaker** skips the classifier for 5 minutes
   after 3 failures in a row (an error, a timeout, an unparsable reply, an answer past the deadline); meanwhile your
@@ -89,14 +91,15 @@ brings the old session back. During breaks it keeps the prompt cache warm. Both 
   `belirsiz`), a `level` (one, two adjacent ones when torn, or `belirsiz`), `ctx` (the data already holds the answer
   or the evidence), `correction` (the message says the last turn failed) and a short reason. The last valid JSON
   object with a `level` is taken (text before it or braces inside its reason do no harm). Anything off the lists is an
-  error (your level). The rubric is versioned (`rubric_version` in every log line; now `r5`); levels are defined by
+  error (your level). The rubric is versioned (`rubric_version` in every log line; now `r12`); levels are defined by
   the work that follows the message, not by its length ("effort buys verification").
 - **The rules, in priority order:** (1) your own overrides: a pin, `/effort`, `ultrathink`, `!düşün`; (2) skipped
   prompts: your level; (3) the first message after a renewal: the carried level as a floor (it may go higher), and
   never below your level for three turns; (4) acknowledgements: "tamam / devam" keeps the last level, a starting one
   ("yap", "go ahead") after a question or an offer gets your level, and after a question or an offer no
-  acknowledgement goes below your level (neither calls the classifier); (5) the classifier: error, timeout or late →
-  your level; unsure or two labels → the higher one, never below your level; else the label, capped by a down lesson
+  acknowledgement goes below your level (neither calls the classifier; in MANUAL an acknowledgement is classified and
+  asked about, 0.8.21); (5) the classifier: error, timeout or late →
+  your level; unsure or two labels → the higher one, never below your level, for deep work (debug, design, analysis, multi_file), medium for anything else; else the label, capped by a down lesson
   on its type (see "Down lessons"); (6) then, upward only:
   `low` only for `value_read` with the evidence in the data and for `readonly_command` (0.5.3: `recall` left the list;
   else `medium`, logged as `whitelist`), and only when the code finds its own evidence too: the message is at most 150
@@ -234,13 +237,17 @@ bolder change and needs a quote of your own message, like turning CVT on. A hand
 - **Two safety floors hold over your pick** (0.6.3): after a failed turn and for irreversible work the message goes at
   least at `high` (rule `teach-floor`); your pick is still what CVT learns from.
 - **Learning.** Each confirmed message is kept in `teach.jsonl` (type, proposed and chosen level, the turn, the
-  classifier's own label, the rules behind the proposal, the rubric version; no text). Over the last 30 days, per
-  project and type: after your last pick the other way, two or more picks above the proposal make a floor (the lowest
-  level you chose among them); three or more below it, on at least two different days, a cap (the highest chosen),
-  never for judgment work (debugging, design, review, analysis). Accepting a proposal makes nothing. The rules apply whether lessons are frozen or not; the
-  highest floor wins, a down lesson wins over a teach cap, a floor on the type drops a teach cap, and every safety rule
-  still applies after them. A rule that appears or goes is logged (`lesson`, `teach_rule`); `/cvt dersler`,
-  `cvt_lessons` and the report list them.
+  classifier's own label, the rules behind the proposal, the rubric version, and since 0.8.14 a masked excerpt of at most 200
+  characters). For a new message the five most similar picks of the last 60 days go to the classifier as examples. The rules per
+  type of message (floors and caps, 0.6.0 and 0.6.2) are off since 0.8.14.
+- **Three readings and a vote (0.9.0).** Once there are ten reliable choices of medium and of high, Haiku reads each message three
+  times at the same time, in MANUAL and in AUTO: with the usual prompt; with your newest reliable choices (up to 60 medium and 60
+  high: proposals you changed, filled up with highs you confirmed for debugging, design and multi-file work); and with those plus the
+  answers you gave with `/cvt learn`. The level two of them share stands, without waiting for the third; a failed reading does not
+  matter. Every proposal you change becomes an example by itself; one you only confirm does not. The choices are short masked
+  excerpts of your messages, sent to Haiku with each message. `cls_votes` in the log holds the readings.
+- **`/cvt learn <file>`** (0.9.0): your considered levels for earlier messages, one JSON line each (`{"text": "…", "level": "medium"}`),
+  kept in `judged.jsonl` in the state folder (masked, 200 characters). Only your own command adds them.
 - **`hafiza.md`** in the state folder is the readable memory: the teach rules, the lessons up and down, and the share
   of proposals accepted in the last 30 days (overall and per type). Rewritten after a teach turn or a lesson change;
   no message text.
@@ -395,7 +402,7 @@ Plugin options (`userConfig`, shown in `/config`):
 | `fixedLevel` | `user` | `user`: the classifier decides; a level: the classifier is off and that level is used (tests) |
 | `classifierModel` | `claude-haiku-5-5` | the classifier's model |
 | `classifierEffort` | `low` | the classifier's own effort |
-| `timeoutMs` | `2000` | the soft deadline: in `on`, how long a turn waits for the classifier before it runs at your own level (the answer is still logged) |
+| `timeoutMs` | `4000` | the soft deadline: in `on`, how long a turn waits for the classifier before it runs at your own level (the answer is still logged) |
 | `lessonsFrozen` | `false` | freezes the personal lessons: no new one is written (learning runs in every mode since 0.6.1) |
 | `teach` | `true` | manual (true) or auto (false). Teach mode: the first Enter shows the proposed level and holds the message, the second sends it (see "Teach mode") |
 | `summarySources` | `claude-md,recent-files` | not used yet (project summary) |
@@ -542,7 +549,7 @@ Plain JSON / JSONL in `~/.claude/cvt/` (or `$CVT_STATE_DIR`), local only:
   from the tool or from CVT itself); appended, never rewritten; every line is read against a schema and a bad one is
   skipped.
 - `teach.jsonl` (0.6.0, teach mode): one line per confirmed teach turn (time, session, project id, type, message
-  length class, proposed and chosen level; no text); appended, read against a schema. In the log, `teach` lines:
+  length class, proposed and chosen level, and since 0.8.14 a masked excerpt of at most 200 characters); appended, read against a schema. In the log, `teach` lines:
   `proposed` at the first Enter (proposed and chosen level, type, your level, the message's first 200 characters,
   masked) and `chosen` at a press on the band.
 - `hafiza.md` (0.6.0): the readable memory (see "Teach mode"); bullets only, no message text.

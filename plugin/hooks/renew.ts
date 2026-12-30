@@ -660,6 +660,10 @@ export async function approve($: EngineInterface, by: string, level?: Level): Pr
   return `${warn}CVT: preparing the handoff note; the switch happens by itself when it is ready.`
 }
 
+/** 0.8.22: how often and how far apart the early save is tried again when its submit fails (the engine's check refuses one made inside the command). */
+const EARLY_SAVE_TRIES = 10
+const EARLY_SAVE_RETRY_MS = 250
+
 /**
  * 0.8.9 (the author): approved while the note is still in work, the save turn (renewalSave) starts at once instead of after
  * the note: the old session saves itself while the fork writes the note, and the switch follows when both are done.
@@ -667,16 +671,25 @@ export async function approve($: EngineInterface, by: string, level?: Level): Pr
 async function saveEarly($: EngineInterface, s: Settings) {
   if (!s.renewalSave || rs.machine.phase !== 'preparing' || !rs.machine.approved || rs.early !== 'none') return
   rs.early = 'running'
-  await log($, { kind: 'renewal', event: 'save', renewal_id: rs.renewalId, context_before: rs.context, why: 'early' })
-  // From a timer, as the switch: a prompt submitted inside the command's own hook is refused.
-  $.clock.after(20, () => void safely($, 'early save', async () => {
+  const id = rs.renewalId
+  await log($, { kind: 'renewal', event: 'save', renewal_id: id, context_before: rs.context, why: 'early' })
+  // From a timer, as the switch: a prompt submitted inside the command's own hook is refused. 0.8.22 (seen live,
+  // 2026-12-21: "called from a command.run hook", the command was still running 120 ms on, it had a new note to start on
+  // a busy Mac): a submit that fails is tried again a little later, up to EARLY_SAVE_TRIES times (2.5 s), before the
+  // save waits for the note as before.
+  const attempt = (n: number) => $.clock.after(n === 0 ? 20 : EARLY_SAVE_RETRY_MS, () => void safely($, 'early save', async () => {
+    if (rs.early !== 'running' || rs.renewalId !== id) return  // the renewal ended or changed meanwhile
     try {
       await $.prompt.submit({ text: s.renewalSave })
     } catch (err) {
+      const why = err instanceof Error ? err.message : String(err)
+      if (n + 1 < EARLY_SAVE_TRIES) return void attempt(n + 1)
       rs.early = 'none'  // the save could not start: it runs after the note, as before
-      await log($, { kind: 'renewal', event: 'error', renewal_id: rs.renewalId, why: `save:${err instanceof Error ? err.message : String(err)}` })
+      await log($, { kind: 'renewal', event: 'error', renewal_id: id, why: `save:${why}` })
+      if (rs.machine.phase === 'approved') scheduleSwitch($)  // the note got ready meanwhile and waited for this save
     }
   }, undefined))
+  attempt(0)
 }
 
 /** /cvt devir hep | off | hayır | durum. */

@@ -3,6 +3,50 @@
 What changed in each published version of the plugin. The version in force is the one in
 `plugin/.claude-plugin/plugin.json`.
 
+## 0.9.0 (2026-12-29)
+
+- **Three readings and a vote.** Once there are ten reliable choices of `medium` and of `high`, Haiku reads each message three
+  times at the same time, in MANUAL and in AUTO: with the usual prompt; with your newest reliable choices (up to 60 of each
+  level); and with those plus the answers given with `/cvt learn`. The level two of them share stands, without waiting for the third;
+  three different ones give the middle one. A reliable choice is a proposal you changed, filled up with highs you confirmed for
+  debugging, design and multi-file work. A new user keeps the single reading until then.
+- **`/cvt learn <file>`**: your considered levels for earlier messages, one JSON line each (`{"text": "…", "level": "medium"}`). Only
+  your own command adds them; the text is masked and kept on your machine (`judged.jsonl`).
+- `cls_votes` in the log holds the readings; rubric r12 (the first reading is r7 word for word).
+- Measured on the author's own messages: on 51 hard ones, 39 right against 29–30 for one reading, in two runs; 15 of 18 highs
+  kept, 14 in the second run. Median wait 1.07 s against 0.97 s. Three small Haiku calls per message instead of one. Agreement in
+  daily use has not been measured yet.
+
+## 0.8.24 (2026-12-28)
+
+- Note lines a host app puts before a message (`⟦App⟧ …`) are no longer read as your words, neither by the classifier nor in the
+  remembered picks. The model still gets them.
+
+## 0.8.23 (2026-12-28)
+
+- AUTO really waits longer for the classifier: 4 s. The option's default in `plugin.json` had stayed at 2 s and won over the
+  code's 3 s, so about one message in five ran at your own level while the answer was on its way.
+- Unsure means the higher level only for deep work (debugging, design, analysis, multi-file work); for anything else it is
+  `medium`. The safety floors are unchanged.
+
+## 0.8.22 (2026-12-21)
+
+- A save turn that starts beside the handoff note and is refused by the engine (submitted while `/cvt renew` was still running)
+  is tried again for 2.5 s; refused every time, it runs after the note as before.
+
+## 0.8.21 (2026-12-21)
+
+- MANUAL asks about acknowledgements too ("go ahead" after an offer used to go out without a question). The proposal
+  reads the answer it follows; after an offer it is at least `medium`. AUTO is unchanged.
+
+### App
+
+- The gears take far less of the processor: one drawing loop instead of a new one at every switch between working and idle, 30
+  frames a second while working and 8 when idle, each gear a layer of its own.
+- The gears no longer seem to catch: frames are timed from the screen's own updates.
+- `gears.js` takes `nextFrame`, for a host with drawing loops of its own; a new `rest` state is idle standing still.
+- A copy handed over to someone can bring its renewal messages in `app/lib/messages.json`; there is none here.
+
 ## 0.8.20 (2026-12-19)
 
 - A `start` line goes into the log as a turn's first request goes out, with the level sent (and, in MANUAL, the one

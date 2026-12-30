@@ -98,6 +98,8 @@ in the project has to be reopened either way.
   holds a copy of the plugin the app was built with (`extraResources`; `../plugin` when run with `npm start`), replaced
   when the app carries another version. Claude Code reads a folder marketplace in place, which is why the app does not
   point it at the development folder.
+- A copy handed over to someone can bring its renewal messages in `lib/messages.json` (`{"save": …, "load": …}`): the first
+  Setup on that computer writes them where none is set.
 - Every Setup puts CVT in MANUAL (`teach: true`, `mode: on` in `~/.claude/cvt/settings.json`).
 - Each project row has its own **ON / OFF** switch (plugin 0.8.0): ON follows the mode at the top (MANUAL / AUTO and
   the general ON / OFF); OFF turns CVT off in that project only (the `projects` layer of `settings.json`, keyed by the

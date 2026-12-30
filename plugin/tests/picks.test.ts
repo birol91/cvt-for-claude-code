@@ -36,6 +36,7 @@ describe('0.8.14: picks as examples', () => {
     expect(lowBacked(got)).toBe(true)
     expect(lowBacked(got.slice(0, 1))).toBe(false)
     expect(similarPicks(lines, P, 'tamam', NOW)).toEqual([])
+    expect(similarPicks([line('⟦App⟧ raporu masaüstüne kopyala', 'high')], P, 'raporu masaüstüne kopyala', NOW)).toEqual([])  // 0.8.24
   })
   test('the classifier sees them as data, masked again, with the level chosen', () => {
     const prompt = buildPrompt({ message: 'son raporu kopyala', picks: [{ text: 'raporu kopyala PASSWORD=hunter22', chosen: 'low' }] })

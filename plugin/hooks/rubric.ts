@@ -14,7 +14,7 @@ import { wordRe, testTr } from './signals'
 import { middleCut } from './text'
 
 /** Logged on every classified turn; change it with every change of the text below. */
-export const RUBRIC_VERSION = 'r7'  // 0.8.14: <user_picks>; 0.8.17: irreversible rated by the work, CVT floors it
+export const RUBRIC_VERSION = 'r12'  // 0.9.0: three readings (hooks/vote.ts); the first is r7 word for word, a new person has only that one
 
 export const CLS_TYPES: readonly ClsType[] = [
   'value_read', 'readonly_command', 'recall', 'small_edit', 'routine_change', 'debug', 'multi_file', 'design', 'analysis',
@@ -24,6 +24,8 @@ export const CLS_TYPES: readonly ClsType[] = [
 export const LOW_TYPES: readonly ClsType[] = ['value_read', 'readonly_command', 'recall']
 /** Judgment work: a subagent doing it never goes below its parent's level. */
 export const JUDGMENT_TYPES: readonly ClsType[] = ['debug', 'design', 'analysis', 'irreversible']
+/** Work that needs deep thinking, understanding, code or problem solving: unsure about it, CVT takes the higher level (0.8.23). */
+export const DEEP_TYPES: readonly ClsType[] = ['debug', 'design', 'analysis', 'multi_file']
 const CLS_LEVELS: readonly Level[] = ['low', 'medium', 'high', 'xhigh']
 
 /**
@@ -118,6 +120,40 @@ export function systemPrompt(order: ReplyOrder = REPLY_ORDER): string {
   return `${SYSTEM_HEAD}\n\nExamples:\n${ex.join('\n')}\n\nAnswer with one JSON object on one line and nothing else:\n${format}`
 }
 
+// ---- the learned prompt (0.9.0; research/learn-r7: r11.py, choices.py) ----
+
+/** r7 rated these two kinds too high (12 of its 13 misses in the author's first 35 judgments). */
+const TWO_KINDS = `
+
+Two kinds of message are medium whatever their type, their subject or the size of the project around them:
+1. Look and tell: check a state (is it finished, up to date, still running, did it come today, is this where we stopped), read a document and say what it says or asks, or tell which items of one list also stand in another list or folder. The agent opens a few sources and reports.
+2. Do the change I described: the user has said what the result must be (take these out, replace X by Y, put it there, sort by this, make it a setting, create this folder) and nothing is left to design.
+Only these two change; rate everything else by the levels above. An opinion or evaluation ("how did it turn out?", "is it enough for that?", "which one was better?"), a "why" and running tests are not "look and tell".`
+
+const TWO_KINDS_EXAMPLES: readonly [string, string, string, string][] = [
+  ['toplantı notlarındaki maddelerden hangileri /projeler/rapor klasöründe zaten yapılmış ya da yarım kalmış?', 'analysis', 'medium', 'look and tell: which items also stand in a folder'],
+  ["tablodaki A firmasının parçalarını B firmasınınkiyle değiştir, son iki satırı da çıkar", 'routine_change', 'medium', 'a change the user described'],
+  ['bu kurulum bizim işe yeter mi sence?', 'analysis', 'high', 'an evaluation'],
+]
+
+const CHOICES_RULE = `
+
+<my_choices> holds messages of this same user with the level the user chose for each. Work out from all of them together where this user draws the line: what do the high ones ask for that the medium ones do not? Place the new message on that line by its meaning, not by shared words. The numbers of medium and high examples were made equal, so they say nothing about how often each occurs. Where the user's line and the level descriptions above disagree, the user's line wins. When you stay torn between medium and high, say high: hard work at too low a level is the worse mistake.`
+
+/** One choice of the person's as the learned prompt shows it; `considered`: an answer given on reflection. */
+export const choiceLine = (text: string, level: Level, considered = false): string =>
+  `<choice level="${level}"${considered ? ' considered' : ''}>${text.replace(/[<>]/g, ' ').split(/\s+/).filter(Boolean).join(' ').slice(0, 200)}</choice>`
+
+/** The system prompt with the two kinds and the person's choices (`choiceLine`s). */
+export function learnedSystem(choices: readonly string[]): string {
+  const anchor = 'a hard analysis across components, a long multi-step plan.'
+  const last = '<data><message>hmm, peki diğeri?</message></data>'
+  const ex = TWO_KINDS_EXAMPLES.map(([m, type, level, why]) => `<data><message>${m}</message></data>\n${replyLine(type, `${level}|no|no`, why, REPLY_ORDER)}\n`).join('')
+  // functions: a `$` in the text is no replacement pattern
+  const s = systemPrompt().replace(anchor, () => anchor + TWO_KINDS).replace(last, () => ex + last)
+  return `${s}${CHOICES_RULE}\n<my_choices>\n${choices.join('\n')}\n</my_choices>`
+}
+
 // ---- the input ----
 
 /** The previous turn as the classifier sees it: kept in memory (masked, bounded) and carried through a renewal. */
@@ -188,7 +224,7 @@ export function prepareMessage(text: string, max = LIMITS.message): string {
 }
 
 /** Tags the prompt uses are neutralized in data, so a pasted `</data>` cannot end the data early. */
-const TAG = /<(\/?)(data|message|previous_user_message|previous_turn|answer_tail|tool_results|lessons|note|subagent|cvt_state)\b/gi
+const TAG = /<(\/?)(data|message|previous_user_message|previous_turn|answer_tail|tool_results|lessons|note|subagent|cvt_state|my_choices|choice)\b/gi
 const neutral = (t: string) => t.replace(TAG, '‹$1$2')
 const tailOf = (t: string, n: number) => (t.length > n ? `…${t.slice(t.length - n)}` : t)
 

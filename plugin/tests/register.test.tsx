@@ -92,7 +92,16 @@ const world = (on: On, opts: Opts = {}) => {
   on('ui.log', ($, e) => (logs.push(e.text), { value: undefined }))
   const prompts: string[] = []
   const origins: Record<string, unknown>[] = []
-  on('prompt.submit', ($, e) => (prompts.push(e.text), origins.push({ ...e.origin }), { text: e.text }))
+  // 0.8.22: `refuse` plays the engine refusing a prompt submitted while a command hook still runs (a failing handler is
+  // skipped and the kit has no core, so CVT's submit fails, as with the engine's host check)
+  const refuse = { text: null as string | null, times: 0 }
+  on('prompt.submit', ($, e) => {
+    if (refuse.times > 0 && e.text === refuse.text) {
+      refuse.times--
+      throw new Error('refused')
+    }
+    return (prompts.push(e.text), origins.push({ ...e.origin }), { text: e.text })
+  })
   const commands: string[] = []
   on('command.run', async ($, e) => {
     commands.push(e.command)
@@ -139,22 +148,25 @@ const world = (on: On, opts: Opts = {}) => {
     reply: null as string | null,
     /** How long the call takes on the mocked clock. */
     ms: 0,
+    /** 0.9.0: a reply and a time per call (the vote's three readings differ); unset, `reply` and `ms`. */
+    by: null as null | ((system: string, prompt: string) => { text: string | null; ms: number }),
   }
   on('model.complete', async ($, e, next) => {
     cls.calls.push({ prompt: String(e.prompt), system: String(e.system ?? ''), model: e.model, effort: e.effort })
-    if (cls.reply === null) throw new Error('no classifier in this test')
+    const one = cls.by?.(String(e.system ?? ''), String(e.prompt)) ?? { text: cls.reply, ms: cls.ms }
+    if (one.text === null) throw new Error('no classifier in this test')
     // The caller's abort cuts the wait (the engine aborts this dispatch with it).
-    if (cls.ms) {
+    if (one.ms) {
       await Promise.race([
-        clock.sleep(cls.ms),
+        clock.sleep(one.ms),
         new Promise((_, reject) => next.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })),
       ])
     }
-    return { value: { isAnswered: true, text: cls.reply, usage: { input_tokens: 2000, output_tokens: 40, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } as never }
+    return { value: { isAnswered: true, text: one.text, usage: { input_tokens: 2000, output_tokens: 40, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } as never }
   })
   const jsonl = (path: string) => (files.get(path) ?? '').split('\n').filter(Boolean).map(l => JSON.parse(l))
   const logLines = (session = SESSION) => jsonl(`${STATE}/log/${session}.jsonl`)
-  return { files, mtimes, statuses, logs, prompts, origins, sent, logLines, jsonl, tool, runs, reads, clock, sess, commands, toasts, agentList, fork, step, cls, tools }
+  return { files, mtimes, statuses, logs, prompts, origins, sent, logLines, jsonl, tool, runs, reads, clock, sess, commands, toasts, agentList, fork, step, cls, tools, refuse }
 }
 
 type W = ReturnType<typeof world>
@@ -606,7 +618,7 @@ describe('error ledger', () => {
       [c, {}, true],
     ])
     // Phase 6: the classifier ran on this routed turn (it failed here: no model in the test), so its rubric is named.
-    expect(ledger[0]).toMatchObject({ v: 1, msg_type: 'short', lowered: false, would_lower: false, rubric_version: 'r7', repo: expect.stringMatching(/^my-repo#[0-9a-f]{8}$/) })
+    expect(ledger[0]).toMatchObject({ v: 1, msg_type: 'short', lowered: false, would_lower: false, rubric_version: 'r12', repo: expect.stringMatching(/^my-repo#[0-9a-f]{8}$/) })
     expect(w.logLines().find((l: any) => l.kind === 'turn' && l.turnId === b)).toMatchObject({ prev_failed: true, asked_again: 'feedback' })
     const raw = w.files.get(`${STATE}/ledger.jsonl`) ?? ''
     for (const leak of ['parser', 'neden', '/w/a.ts', 'npm test', 'Tests:']) expect(raw.includes(leak)).toBe(false)
@@ -1054,6 +1066,45 @@ describe('renewal: the switch', () => {
     const r = renewals(w)
     expect(r.indexOf('saved')).toBeLessThan(r.indexOf('note'))
     expect(r.filter(e => e === 'save').length).toBe(1)
+  })
+  // 0.8.22 (seen live, 2026-12-21): the engine refused the early save ("called from a command.run hook": the command
+  // still ran 120 ms on), so the save waited for the note and the renewal took 1.5 minutes longer
+  test('0.8.22: an early save the engine refuses inside the command is tried again and still runs beside the note', { options: { mode: 'on', teach: false, renewalSave: 'kasaya kaydet' } }, async ($, on) => {
+    const w = saveWorld(on, 'low')
+    const base = w.fork.answer
+    let release = () => {}
+    w.fork.answer = e => new Promise(r => { release = () => r(base(e)) })
+    await start($)
+    await turn($, w, '!düşün neden?', { effort: 'medium' })
+    await w.clock.advance(70_000)
+    Object.assign(w.refuse, { text: 'kasaya kaydet', times: 2 })
+    await cvt($, 'renew')
+    await w.clock.advance(1_000)
+    expect(w.refuse.times).toBe(0)
+    expect(w.prompts.at(-1)).toBe('kasaya kaydet')
+    expect(renewals(w)).not.toContain('error')
+    expect(renewals(w)).not.toContain('note')
+    expect(await saveTurn($, w)).toBe('high')
+    release()
+    await w.clock.advance(200)
+    expect(w.commands).toContain('clear')
+    expect(renewals(w).filter(e => e === 'save').length).toBe(1)
+  })
+  test('0.8.22: refused every time, the save runs after the note as before, also when the note got ready during the tries', { options: { mode: 'on', teach: false, renewalSave: 'kasaya kaydet' } }, async ($, on) => {
+    const w = saveWorld(on, 'low')
+    await start($)
+    await turn($, w, '!düşün neden?', { effort: 'medium' })
+    await w.clock.advance(70_000)
+    Object.assign(w.refuse, { text: 'kasaya kaydet', times: 10 })
+    await cvt($, 'renew')
+    await w.clock.advance(5_000)
+    expect(renewals(w)).toContain('error')
+    expect(renewals(w)).toContain('note')
+    expect(w.prompts.at(-1)).toBe('kasaya kaydet')
+    expect(w.commands.includes('clear')).toBe(false)
+    expect(await saveTurn($, w)).toBe('high')
+    await w.clock.advance(200)
+    expect(w.commands).toContain('clear')
   })
   // 0.8.12 (the author): seen live at 840k: the early save turn ran two minutes, the note was ready in six seconds,
   // and the approved phase's 30 s timeout gave the renewal up while the save still ran ("expire"); nothing switched
@@ -1747,6 +1798,61 @@ describe('acknowledgements and repeats', () => {
 const reply = (type: string, level: string, o: { ctx?: string; correction?: string } = {}) =>
   JSON.stringify({ reason: 'test', type, level, ctx: o.ctx ?? 'no', correction: o.correction ?? 'no' })
 
+describe('0.9.0: three readings and a vote', () => {
+  const TEACH = Array.from({ length: 24 }, (_, i) => ({
+    v: 1, ts: new Date(1_789_000_000_000 + i * 60_000).toISOString(), session: 'old', project: 'p', cls_type: i % 2 ? 'debug' : 'analysis', msg_type: 'short',
+    proposed: 'high', chosen: i % 2 ? 'high' : 'medium', excerpt: `an earlier message ${i}`,
+  })).map(l => JSON.stringify(l)).join('\n') + '\n'
+  const which = (system: string, prompt: string) => (!system.includes('<my_choices>\n') ? 'plain' : prompt.startsWith('<my_choices>') ? 'judged' : 'choices')
+  type Say = Record<'plain' | 'judged' | 'choices', [string | null, number]>
+  const vote = (w: W, say: Say) => { w.cls.by = (s, p) => { const [level, ms] = say[which(s, p)]; return { text: level === null ? null : reply('analysis', level), ms } } }
+  const JUDGED = `${JSON.stringify({ v: 1, ts: '2026-09-01T10:00:00.000Z', text: 'an answer on reflection', level: 'medium' })}\n`
+
+  test('two of three decide, without waiting for the third; the votes are logged', { options: { mode: 'on' } }, async ($, on) => {
+    const w = world(on)
+    w.files.set(`${STATE}/teach.jsonl`, TEACH)
+    w.files.set(`${STATE}/judged.jsonl`, JUDGED)
+    vote(w, { plain: ['high', 14_000], judged: ['medium', 0], choices: ['medium', 0] })
+    await start($)
+    const t = await turn($, w, 'which of these are in that folder')
+    expect(efforts(w, t)[0]).toBe('medium')
+    expect(w.cls.calls.length).toBe(3)
+    expect(w.logLines().at(-1)).toMatchObject({ source: 'classifier', sent: 'medium', cls_votes: ['medium', 'medium'], rubric_version: 'r12' })
+    vote(w, { plain: ['high', 0], judged: ['medium', 0], choices: ['high', 0] })
+    expect(efforts(w, await turn($, w, 'why does it fail then'))[0]).toBe('high')
+  })
+  test('one failed reading does not matter; two that differ give the higher; all failed: the user level', { options: { mode: 'on' } }, async ($, on) => {
+    const w = world(on)
+    w.files.set(`${STATE}/teach.jsonl`, TEACH)
+    vote(w, { plain: [null, 0], judged: ['medium', 0], choices: ['medium', 0] })
+    await start($)
+    expect(efforts(w, await turn($, w, 'which of these are in that folder'))[0]).toBe('medium')
+    // no judged answers yet: the two learned readings see the same prompt
+    expect(w.cls.calls.filter(c => c.prompt.startsWith('<my_choices>')).length).toBe(0)
+    vote(w, { plain: [null, 0], judged: [null, 0], choices: [null, 0] })
+    expect(efforts(w, await turn($, w, 'and what about the others'))[0]).toBe('high')
+    expect(w.logLines().at(-1)).toMatchObject({ source: 'error-fallback', cls_kind: 'error' })
+  })
+  test('MANUAL proposes what the vote says', { options: { mode: 'on', teach: true } }, async ($, on) => {
+    const w = teachWorld(on)
+    w.files.set(`${STATE}/teach.jsonl`, TEACH)
+    w.files.set(`${STATE}/judged.jsonl`, JUDGED)
+    vote(w, { plain: ['high', 0], judged: ['medium', 0], choices: ['medium', 0] })
+    await start($)
+    expect(await enter($, 'which of these are in that folder')).toMatchObject({ drop: 'cvt: teach' })
+    expect(teachLines(w).at(-1)).toMatchObject({ event: 'proposed', proposed: 'medium' })
+  })
+  test('/cvt learn keeps the person\'s answers once, masked; a file that is not there is said so', { options: { mode: 'on' } }, async ($, on) => {
+    const w = world(on)
+    w.files.set('/home/test/My answers.jsonl', `${JSON.stringify({ text: 'sort the known list PASSWORD=hunter22', level: 'medium' })}\nnot json\n${JSON.stringify({ text: 'x', level: 'max' })}\n`)
+    await start($)
+    expect((await cvt($, 'learn ~/My answers.jsonl')).text).toContain('learned 1 of your answers (2 skipped')
+    expect((await cvt($, 'learn ~/My answers.jsonl')).text).toContain('learned 0')
+    expect(w.jsonl(`${STATE}/judged.jsonl`)).toEqual([expect.objectContaining({ text: 'sort the known list PASSWORD=***', level: 'medium' })])
+    expect((await cvt($, 'learn /nowhere.jsonl')).text).toContain('no file at /nowhere.jsonl')
+  })
+})
+
 describe('classifier: on', () => {
   test('the label is sent at index 0 and logged with its type, kind, time, cost and rubric', { options: { mode: 'on' } }, async ($, on) => {
     const w = world(on)
@@ -1757,7 +1863,7 @@ describe('classifier: on', () => {
     expect(w.cls.calls[0]).toMatchObject({ model: 'claude-haiku-5-5', effort: 'low' })
     expect(w.cls.calls[0].prompt).toContain('<message>add a docstring to parse_args</message>')
     expect(w.logLines().at(-1)).toMatchObject({
-      sent: 'medium', would: 'medium', source: 'classifier', cls_kind: 'ok', cls_type: 'routine_change', msg_type: 'short', rubric_version: 'r7',
+      sent: 'medium', would: 'medium', source: 'classifier', cls_kind: 'ok', cls_type: 'routine_change', msg_type: 'short', rubric_version: 'r12',
       classify_ms: 0, rules: [], injection: false, lessons_version: 'none',
     })
     expect(w.logLines().at(-1).cls_cost_usd > 0).toBe(true)
@@ -1769,13 +1875,13 @@ describe('classifier: on', () => {
     await start($)
     const done = turn($, w, 'git status')
     await w.clock.settle()
-    await w.clock.advance(3000)
+    await w.clock.advance(4000)
     await w.clock.advance(300)
     const t = await done
     expect(efforts(w, t)[0]).toBe('high')
     expect(w.logLines().at(-1)).toMatchObject({ source: 'error-fallback', cls_kind: 'late', sent: 'high' })
     // The late answer is logged on its own line when it comes (never applied).
-    await w.clock.advance(7000)
+    await w.clock.advance(6000)
     await w.clock.settle()
     expect(w.logLines().find((l: any) => l.kind === 'cls')).toMatchObject({ turnId: t, cls_kind: 'late', late_kind: 'ok', cls_type: 'readonly_command', late_would: 'low', classify_ms: 10_000 })
     w.cls.ms = 0
@@ -1783,6 +1889,18 @@ describe('classifier: on', () => {
     const u = await turn($, w, 'git log')
     expect(efforts(w, u)[0]).toBe('high')
     expect(w.logLines().at(-1)).toMatchObject({ source: 'error-fallback', cls_kind: 'error' })
+  })
+  test('0.8.23: an answer at 3.5 s still decides the turn (plugin.json kept a 2 s default that won over the code)', { options: { mode: 'on' } }, async ($, on) => {
+    const w = world(on)
+    w.cls.reply = reply('small_edit', 'medium')
+    w.cls.ms = 3500
+    await start($)
+    const done = turn($, w, 'rename x to y')
+    await w.clock.settle()
+    await w.clock.advance(3600)
+    const t = await done
+    expect(efforts(w, t)[0]).toBe('medium')
+    expect(w.logLines().at(-1)).toMatchObject({ source: 'classifier', sent: 'medium' })
   })
   test('the low whitelist raises a low label of another type to medium and logs it', { options: { mode: 'on' } }, async ($, on) => {
     const w = world(on)
@@ -1849,7 +1967,7 @@ describe('personal lessons', () => {
     expect(efforts(w, b)[0]).toBe('high')
     expect(w.logLines().filter((l: any) => l.kind === 'turn').at(-1).rules).toContain('feedback')
     const lessons = w.jsonl(`${STATE}/lessons.jsonl`)
-    expect(lessons).toEqual([expect.objectContaining({ kind: 'lesson', cls_type: 'debug', from: 'medium', wanted: 'high', text: 'neden yavaş?', ttl_days: 7, rubric_version: 'r7' })])
+    expect(lessons).toEqual([expect.objectContaining({ kind: 'lesson', cls_type: 'debug', from: 'medium', wanted: 'high', text: 'neden yavaş?', ttl_days: 7, rubric_version: 'r12' })])
     expect(lessonLog(w).at(-1)).toMatchObject({ event: 'lesson', why: 'single', about_turn: a, lesson_id: lessons[0].id })
     expect(w.toasts.at(-1)).toContain("'debugging' messages now go at least at high (7 days")
     const c = await turn($, w, 'bu neden yavaş peki?')
@@ -3145,11 +3263,20 @@ describe('0.6.0: teach mode, the hold and the confirmation', () => {
     expect(efforts(w, t)[0]).toBe('medium')
     expect(turnLines(w).at(-1)).toMatchObject({ reason: 'teach', text })
     expect(w.prompts.at(-1)).toBe(block + text)
+    // 0.8.24: a host app's note line is not the person's either; the model still gets it
+    const note = '⟦App⟧ The user opened the project demo (/x/demo). Read its note first.\n'
+    const ask = 'hangi görevler bu klasörde yapılmış'
+    expect(await enter($, note + ask)).toMatchObject({ drop: 'cvt: teach' })
+    expect(w.cls.calls.at(-1)!.prompt).not.toContain('Read its note first')
+    expect(teachLines(w).at(-1)).toMatchObject({ event: 'proposed', excerpt: ask, msg_type: 'short' })
+    await turn($, w, note + ask)
+    expect(w.prompts.at(-1)).toBe(note + ask)
     expect(await enter($, block + 'başka bir soru')).toMatchObject({ drop: 'cvt: teach' })
     const t2 = await turn($, w, 'başka bir soru')
     expect(turnLines(w).at(-1)).toMatchObject({ turnId: t2, reason: 'teach' })
-    // an ack behind a block is still an ack (no hold), and !düşün keeps the block in what the model reads
-    expect(await enter($, block + 'tamam')).not.toMatchObject({ drop: 'cvt: teach' })
+    // 0.8.21: an ack behind a block is asked about and held like any prompt, its typed part only
+    expect(await enter($, block + 'tamam')).toMatchObject({ drop: 'cvt: teach' })
+    expect(w.paints.at(-1)!.text).toBe('tamam')
   })
   test('0.7.7: the question dialog: the first Enter asks with the proposal first; the answer sends the prompt at once at the level picked, nothing is dropped, filled or painted, and the pick is logged', { options: { mode: 'on', teach: true } }, async ($, on) => {
     const w = teachWorld(on)
@@ -3250,7 +3377,7 @@ describe('0.6.0: teach mode, the hold and the confirmation', () => {
     const t = await turn($, w, 'rename x to y')
     expect(efforts(w, t)[0]).toBe('medium')
   })
-  test('no hold for an ack, a slash command, a prompt with attachments, ultrathink, another origin, mode off or teach off', { options: { mode: 'on', teach: true } }, async ($, on) => {
+  test('no hold for a slash command, a prompt with attachments, ultrathink, another origin, mode off or teach off', { options: { mode: 'on', teach: true } }, async ($, on) => {
     const w = teachWorld(on)
     w.cls.reply = reply('routine_change', 'medium')
     await start($)
@@ -3258,7 +3385,6 @@ describe('0.6.0: teach mode, the hold and the confirmation', () => {
     await turn($, w, 'update the readme')
     const fills = w.fills.length
     const passes = async (text: string, extra: Record<string, unknown> = {}) => expect((await enter($, text, extra)).drop).toBeUndefined()
-    await passes('tamam devam')
     await passes('/cvt status', { command: { name: 'cvt', args: 'status' } })
     await passes('what is in this screenshot', { attachments: [{ type: 'image', mediaType: 'image/png', id: 'a1' }] })
     await passes('ultrathink about the cache')
@@ -3271,6 +3397,46 @@ describe('0.6.0: teach mode, the hold and the confirmation', () => {
     await passes('refactor the parser')
     expect(teachLines(w)).toHaveLength(1)
     expect(w.fills).toHaveLength(fills)
+  })
+  test('0.8.21: an ack is asked about too (the author: "manualde her türlü kart çıkması lazım"): classified with the answer it follows, after an offer at least medium, sent at the pick', { options: { mode: 'on', teach: true } }, async ($, on) => {
+    const w = teachWorld(on)
+    await start($)
+    w.cls.reply = reply('analysis', 'high')
+    w.ask.answer = 'high'
+    await turn($, w, 'llama.cpp ile GPU belleğini ölçmenin yolunu çıkar', { answer: 'Sıradaki adım: modeli başlatıp belleği ölçmek. Başlayayım mı?' })
+    expect(w.ask.asked.length).toBe(1)
+    // a starting ack after an offer: the card comes, the classifier is asked (it reads the offer), the pick goes out
+    const calls = w.cls.calls.length
+    w.ask.answer = 'medium'
+    const t = await turn($, w, 'başla', { answer: 'Ölçüm bitti. İstersen bağlamı da artırayım mı?' })
+    expect(w.ask.asked.length).toBe(2)
+    expect(w.ask.asked[1].options[0]).toBe("high (CVT's pick)")
+    expect(w.cls.calls.length).toBe(calls + 1)
+    expect(efforts(w, t)[0]).toBe('medium')
+    expect(turnLines(w).at(-1)).toMatchObject({ turnId: t, sent: 'medium', reason: 'teach', teach: { proposed: 'high', chosen: 'medium' } })
+    // after an offer an ack is proposed at least medium, whatever the label
+    w.cls.reply = reply('readonly_command', 'low')
+    w.ask.answer = 'medium'
+    await turn($, w, 'evet')
+    expect(w.ask.asked[2].options[0]).toBe("medium (CVT's pick)")
+    // a continue ack with no offer before it: asked as well
+    w.cls.reply = reply('routine_change', 'medium')
+    w.ask.answer = 'low'
+    const t2 = await turn($, w, 'teşekkürler')
+    expect(w.ask.asked.length).toBe(4)
+    expect(efforts(w, t2)[0]).toBe('low')
+  })
+  test('0.8.21: AUTO still sends an ack by its own rule: a starting ack after an offer at the user level, no classifier', { options: { mode: 'on', teach: false } }, async ($, on) => {
+    const w = teachWorld(on)
+    await start($)
+    w.cls.reply = reply('analysis', 'medium')
+    await turn($, w, 'llama.cpp ile GPU belleğini ölçmenin yolunu çıkar', { answer: 'Başlayayım mı?' })
+    const calls = w.cls.calls.length
+    const t = await turn($, w, 'başla')
+    expect(w.cls.calls.length).toBe(calls)
+    expect(w.ask.asked.length).toBe(0)
+    expect(efforts(w, t)[0]).toBe('high')
+    expect(turnLines(w).at(-1)).toMatchObject({ turnId: t, reason: 'user-level' })
   })
   test('0.8.10: a prompt with attachments is asked about too: never held (they would be lost); an answer sends it at the level picked, no answer leaves it at the session\'s own level', { options: { mode: 'on', teach: true } }, async ($, on) => {
     const w = teachWorld(on)

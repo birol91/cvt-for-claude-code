@@ -41,6 +41,15 @@ const { install, uninstall, installed, messages, setMessages, ID } = require('..
   assert.strictEqual(r.ok, true, r.message);
   assert.ok(!local().enabledPlugins[ID]);
   assert.deepStrictEqual(installed(), []);
+  // a handed-over copy's own messages: written at the first Setup, never over what the person did later
+  // (Claude Code drops the options with the last uninstall)
+  const start = { save: 'Notlara kaydet', load: 'Nerede kaldık?' };
+  await install(project, pluginSrc, market, start);
+  assert.deepStrictEqual(await messages(project), start);
+  await setMessages(project, { save: '', load: '' });
+  await install(project, pluginSrc, market, start);
+  assert.deepStrictEqual(await messages(project), { save: '', load: '' });
+  await uninstall(project);
   assert.strictEqual((await uninstall(project)).ok, false);                     // not installed: said, not thrown
 
   fs.rmSync(tmp, { recursive: true, force: true });

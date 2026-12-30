@@ -132,7 +132,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>CVT for <span>Claude Code</span></h1><span class="ver">plugin 0.8.20</span>
+    <h1>CVT for <span>Claude Code</span></h1><span class="ver">plugin 0.9.0</span>
     <p>A continuously variable transmission: the model stays the same; the effort of every message follows the work, the cache (context) fills as the gears turn; past 200k CVT asks at once and renews the session when you approve. The default mode is MANUAL: CVT proposes the level, you confirm or change it.</p>
   </header>
 
@@ -267,7 +267,7 @@
           <dt style="color:var(--low)">Satellite</dt><dd>A subagent takes its parent's level; CVT only logs the level it would pick</dd>
           <dt style="color:var(--vault)">Cache</dt><dd>The arc around the ring: it fills as the gears turn with every message. Past 200k, when a turn ends, CVT asks at once; say "renew" and it moves to a fresh session with a handoff note (saving to your own notes first, if you set that up). A big context makes the gears heavy</dd>
           <dt style="color:var(--medium)">Mode</dt><dd>OFF · MANUAL (CVT proposes, you confirm; the default) · AUTO (CVT sends by itself; only you turn it on)</dd>
-          <dt style="color:var(--high)">Learning</dt><dd>In MANUAL, correcting a kind of message upward twice makes a floor, downward three times (on two days) a cap; no downward rule for judgment work</dd>
+          <dt style="color:var(--high)">Learning</dt><dd>Every proposal you change becomes an example; with enough of them Haiku reads each message three times and the level two readings share stands</dd>
           <dt style="color:#ffb36b">♨ Cache</dt><dd>Refreshed before it expires while you are away (up to 4 hours)</dd>
         </dl>
       </div>
@@ -277,13 +277,13 @@
   <div class="rules">
     <span class="rule">The level is set <b>once per message</b> and holds for the turn</span>
     <span class="rule"><b>max</b> only by hand</span>
-    <span class="rule">Unsure: <b>up</b>; an error → <b>your own level</b></span>
+    <span class="rule">Unsure about deep work: <b>up</b>; an error → <b>your own level</b></span>
     <span class="rule">A renewal <b>only with your approval</b>, at a task boundary</span>
     <span class="rule"><b>Values you gave</b> survive a renewal: never changed, asked about</span>
     <span class="rule">Default <b>MANUAL</b>: CVT proposes, you confirm</span>
     <span class="rule"><b>xhigh</b> only from you or after a failed turn</span>
   </div>
-  <footer>CVT for Claude Code · plugin 0.8.20 · a personal project, not affiliated with Anthropic</footer>
+  <footer>CVT for Claude Code · plugin 0.9.0 · a personal project, not affiliated with Anthropic</footer>
 </div>
 
 <script>
@@ -297,7 +297,7 @@
   ];
   // Scenario (MANUAL): CVT proposes, the person confirms or changes; a break shows keep-warm; a turn that ends past 200k shows the renewal question.
   const SCRIPT = [
-    { t: 'msg', text: 'Did that test come out 0 or 1? Have a look.', level: 0, proposed: 1, reason: 'CVT proposed medium; you picked low. Your pick wins: corrections on this kind of message add up to a rule.', steps: ['Read'], grow: 8 },
+    { t: 'msg', text: 'Did that test come out 0 or 1? Have a look.', level: 0, proposed: 1, reason: 'CVT proposed medium; you picked low. Your pick wins, and it becomes an example for messages like this one.', steps: ['Read'], grow: 8 },
     { t: 'msg', text: "Update the install command in the README.", level: 1, reason: 'One small change with a known cause.', steps: ['Read', 'Edit'], grow: 15 },
     { t: 'msg', text: 'The tests fail now and then; find out why.', level: 2, reason: 'A bug of unknown cause, several files.',
       steps: ['Agent: Explore', 'Read', 'Bash', 'Edit', 'Bash'], grow: 60, sub: 'Explore · logged: low' },
